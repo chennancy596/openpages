@@ -17,7 +17,7 @@
     <link rel="icon" href="./assets/openpages-mark.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="./assets/apple-touch-icon.png" />
     <link rel="manifest" href="./manifest.webmanifest" />
-    <link rel="stylesheet" href="./app.css?v=20261023-apple4" />
+    <link rel="stylesheet" href="./app.css?v=20261212-journal3" />
   </head>
   <body class="editor-shell" data-input-mode="write" data-view="today" data-page="dot" data-theme="daylight" data-book="closed">
     <svg class="icon-sprite" aria-hidden="true">
@@ -133,6 +133,8 @@
         </a>
 
         <nav class="library-nav" aria-label="手帐导航">
+          <button type="button" id="bookshelf"><svg><use href="#icon-book"></use></svg><span>切换手帐</span></button>
+          <button type="button" id="shadeMobile"><svg><use href="#icon-lock"></use></svg><span>隐私帘</span></button>
           <button type="button" class="is-current" id="returnToNotebook"><svg><use href="#icon-book"></use></svg><span>我的手帐</span></button>
           <button type="button" data-open-mobile-panel="review"><svg><use href="#icon-search"></use></svg><span>全部记录</span></button>
         </nav>
@@ -159,7 +161,7 @@
         </section>
 
         <div class="sidebar-footer">
-          <a class="support-link" id="sidebarSupportLink" href="#" target="_blank" rel="noopener" hidden><svg><use href="#icon-coffee"></use></svg><span>支持开页</span><small>请作者喝杯咖啡</small></a>
+          <a class="support-link" id="sidebarSupportLink" href="#" target="_blank" rel="noopener" hidden><svg><use href="#icon-coffee"></use></svg><span>支持开页</span><small>爱发电 · 按月支持</small></a>
           <button type="button" data-open-mobile-panel="open"><svg><use href="#icon-sliders"></use></svg><span>设置与备份</span></button>
           <button type="button" id="sidebarCloseBookButton"><svg><use href="#icon-book"></use></svg><span>合上本子</span></button>
           <span class="local-indicator"><i aria-hidden="true"></i>本地手帐</span>
@@ -619,7 +621,7 @@
                   <button type="button" id="savePageVersionButton">手动留存当前版本</button>
                 </details>
                 <p id="saveDetailsNote">清除浏览器数据会移除本机记录。备份文件可另行保留。</p>
-                <button type="button" id="saveBackupButton"><svg aria-hidden="true"><use href="#icon-download"></use></svg>导出全部记录备份</button>
+                <button type="button" id="saveBackupButton"><svg aria-hidden="true"><use href="#icon-download"></use></svg>导出这本手帐的备份</button>
               </div>
             </details>
             <button type="button" id="saveNowButton" title="立即保存全部改动到本机">保存</button>
@@ -640,8 +642,10 @@
         <section class="dock-section" data-panel="stickers">
           <div class="section-title">
             <h3>贴纸</h3>
-            <span>按素材类型挑选，点击即可落到页面</span>
+            <span>点选贴纸放到手帐里，精选系列可以先试贴</span>
           </div>
+          <div class="cutoutActions"><label class="wide-button file-button">贴一张照片<input id="cutoutFile" type="file" accept="image/*"></label>
+            <button type="button" class="wide-button" id="exportDayButton">生成分享卡</button></div>
           <div class="sticker-category-tabs" id="stickerCategoryTabs" aria-label="贴纸分类">
             <button type="button" data-sticker-filter="all" class="is-active" aria-pressed="true">全部</button>
             <button type="button" data-sticker-filter="washi" aria-pressed="false">胶带</button>
@@ -693,10 +697,6 @@
           <button class="wide-button" id="deleteStickerButton" type="button">
             <svg><use href="#icon-trash"></use></svg>
             删除选中贴纸
-          </button>
-          <button class="wide-button" id="exportDayButton" type="button">
-            <svg><use href="#icon-download"></use></svg>
-            导出当前日页
           </button>
         </section>
 
@@ -982,9 +982,9 @@
               <svg><use href="#icon-check"></use></svg>
               复制应用链接
             </button>
-            <button class="wide-button" id="exportButton" type="button" title="导出完整备份：所有日子、照片和手写" aria-label="导出完整备份">
+            <button class="wide-button" id="exportButton" type="button" title="导出本册完整备份：所有日子、照片和手写" aria-label="导出本册完整备份">
               <svg><use href="#icon-download"></use></svg>
-              导出完整备份
+              导出本册完整备份
             </button>
             <button class="wide-button" id="exportMarkdownButton" type="button" title="把当前页导出为纯文本（Markdown）">
               <svg><use href="#icon-download"></use></svg>
@@ -994,9 +994,9 @@
               <svg><use href="#icon-print"></use></svg>
               打印 / 保存为 PDF
             </button>
-            <label class="wide-button file-button" title="用一份完整备份替换本机记录" aria-label="从完整备份恢复，会替换本机记录">
+            <label class="wide-button file-button" title="完整备份将替换本册，旧日页可单独导入" aria-label="导入备份或旧日页">
               <svg><use href="#icon-upload"></use></svg>
-              从备份恢复（会替换本机记录）
+              导入备份或旧日页
               <input id="importInput" type="file" accept="application/json" />
             </label>
             </div>
@@ -1060,10 +1060,10 @@
               <p>开页是一本不用注册的电子手帐。你写下的文字、照片和手写都只保存在这台设备上，不上传，也没有统计或广告代码。</p>
               <dl class="about-facts">
                 <div><dt>版本</dt><dd id="aboutVersionValue"></dd></div>
-                <div><dt>数据</dt><dd>只在本机 · 随时可以导出完整备份或文字</dd></div>
+                <div><dt>数据</dt><dd>只在本机 · 随时可以导出本册完整备份或文字</dd></div>
                 <div><dt>开源许可</dt><dd>MIT</dd></div>
               </dl>
-              <a class="wide-button support-primary" id="supportLink" href="#" target="_blank" rel="noopener" hidden><svg><use href="#icon-coffee"></use></svg>支持开页 · 请作者喝杯咖啡</a>
+              <a class="wide-button support-primary" id="supportLink" href="#" target="_blank" rel="noopener" hidden><svg><use href="#icon-coffee"></use></svg>请作者喝杯咖啡 · 爱发电月付</a>
               <button class="wide-button" id="openSampleButton" type="button">看看示范页</button>
               <a class="wide-button" href="./privacypolicy.html" target="_blank" rel="noopener">隐私说明</a>
               <a class="wide-button" id="feedbackLink" href="#" target="_blank" rel="noopener" hidden>意见反馈</a>
@@ -1094,24 +1094,42 @@
 
     <button type="button" id="sidebarScrim" class="sidebar-scrim" aria-label="关闭手帐侧栏" hidden></button>
 
+    <template id="samplePaper">
+      <div class="sample-paper">
+        <div class="sample-heading">周末小记</div>
+        <div class="sample-line">坐慢车去苏州。<br>回来的时候，带了一束花。</div>
+        <div class="sample-date">12　/　12　 ·　 SAT</div>
+        <div class="sample-rings"></div>
+        <div class="sample-ribbon"></div>
+        <div class="sample-postmark"></div>
+        <div class="sample-ticket"></div>
+        <div class="sample-washi"></div>
+        <div class="sample-flora"></div>
+      </div>
+    </template>
     <dialog class="pack-dialog" id="packDialog" aria-labelledby="packDialogTitle">
       <form method="dialog" class="pack-dialog__body">
-        <p class="pack-dialog__eyebrow">精选系列</p>
-        <h2 id="packDialogTitle">精选系列</h2>
-        <p class="pack-dialog__blurb" id="packDialogBlurb"></p>
-        <div class="pack-dialog__preview" id="packDialogPreview" aria-hidden="true"></div>
-        <a class="pack-dialog__buy" id="packDialogBuy" href="#" target="_blank" rel="noopener">在爱发电购买</a>
-        <p class="pack-dialog__bundle" id="packDialogBundle"></p>
-        <div class="pack-dialog__redeem">
-          <label for="packCodeInput">已经买了？输入兑换码</label>
+        <h2 id="packDialogTitle">四套合集</h2>
+        <button class="pack-dialog__close" type="submit" value="cancel" aria-label="关闭">×</button>
+        <div id="sampleBook">
+          <div id="packDialogPreview"></div>
+          <div class="sample-hint"><span>可拖动贴纸试排，不会改动手帐</span><button type="button" id="sampleReset">复原</button></div>
+          <div id="sampleTabs" role="group" aria-label="试贴系列"></div>
+          <div id="sampleChoices" role="group" aria-label="选择样式"></div>
+          <label id="samplePlace" hidden>邮戳地名<input type="text" maxlength="10" placeholder="苏州" autocomplete="off"></label>
+          <p id="packDialogBlurb" class="pack-dialog__blurb"></p>
+          <a class="pack-dialog__buy" id="packDialogBuy" target="_blank" rel="noopener" hidden></a>
+          <button type="button" class="pack-dialog__bundle" id="packDialogBundle"></button>
+        </div>
+        <details class="pack-dialog__redeem" id="redeemSection">
+          <summary>已有兑换码</summary>
           <div class="pack-dialog__row">
-            <input id="packCodeInput" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="例如 WASHI-7K3M-Q9TX" />
+            <input id="packCodeInput" aria-label="兑换码" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="粘贴完整兑换码" />
             <button type="button" id="packRedeemButton">解锁</button>
           </div>
           <p class="pack-dialog__message" id="packDialogMessage" role="status" aria-live="polite"></p>
-        </div>
-        <p class="pack-dialog__note">兑换码在爱发电的订单详情和私信里。解锁后保存在这台设备上，也会跟着备份走；换手机或电脑时，再输入一次同一个码就行。</p>
-        <button class="pack-dialog__close" type="submit" value="cancel" aria-label="关闭">×</button>
+          <p class="pack-dialog__note">兑换码可在新设备上再次使用。导出本册完整备份也会保留已拥有的系列。</p>
+        </details>
       </form>
     </dialog>
 
@@ -1151,7 +1169,24 @@
     </nav>
 
     <script src="./generated/runtime-bridge-v2.js?v=20260715-studio23-final" defer></script>
-    <script src="./packs.js?v=20261023-apple4" defer></script>
-    <script src="./app.js?v=20261023-apple4" defer></script>
+    <script src="./packs.js?v=20261212-journal3" defer></script>
+    <script src="./app.js?v=20261212-journal3" defer></script>
+    <dialog id="privacyShade"><form method="dialog"><button>开页 · 轻点揭开隐私帘</button></form></dialog>
+    <dialog class="notepaper" id="bookDialog">
+      <h2>我的书架</h2><p id="bookHint">每本分开保存，备份时只导出当前这一本。</p>
+      <div id="bookChoices"></div>
+      <form id="createBook"><input id="newBookName" aria-label="新手帐名称" maxlength="24" placeholder="给新手帐取个名字" required><button>新建</button></form>
+      <form method="dialog"><button>返回</button></form>
+    </dialog>
+    <dialog class="notepaper" id="shareDialog">
+      <h2>分享卡预览</h2><p>摘录标题、首张照片和部分文字，纯手写页摘录一侧笔迹。只会保存下方图片，请先检查隐私。</p>
+      <canvas id="shareCanvas" width="1080" height="1440"></canvas>
+      <form method="dialog"><button>返回</button><a id="saveCard">保存图片</a></form>
+    </dialog>
+    <div id="cutoutTools" hidden role="group" aria-label="调整贴纸">
+      <button data-op="-0.15" aria-label="缩小">−</button><button data-op="0.15" aria-label="放大">＋</button>
+      <button data-op="rotate">旋转</button><button data-op="delete">删除</button><button data-op="done">完成</button>
+    </div>
+
   </body>
 </html>

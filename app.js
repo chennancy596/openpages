@@ -1,10 +1,26 @@
-const STORAGE_KEY = "openpages.state.v1";
+const BOOK_LIST_KEY = "openpages.books.v1";
+function localBooks() {
+  const books = JSON.parse(localStorage.getItem(BOOK_LIST_KEY) || "[]");
+  if (!Array.isArray(books)) throw new Error("Invalid bookshelf");
+  return books.filter((book) => /^[a-f0-9-]{36}$/.test(book?.id) && typeof book.name === "string");
+}
+
+function requestedBook() {
+  if (typeof location === "undefined") return "";
+  try {
+    const id = new URLSearchParams(location.search).get("book");
+    return id && localBooks().some((book) => book.id === id) ? id : "";
+  } catch { return ""; }
+}
+
+const bookId = requestedBook();
+const STORAGE_KEY = "openpages.state.v1" + (bookId ? "." + bookId : "");
 const APP_VERSION = "0.4.0-beta";
 // Where 意见反馈 opens (a questionnaire, a 小红书 profile or a GitHub Issues page). Empty hides the link.
 const FEEDBACK_URL = "";
 // Where someone who wants to pay for 开页 can do so (an 爱发电 page, say). Empty keeps the button hidden.
 const SUPPORT_URL = "https://afdian.com/a/OpenPages";
-// Where each paid series is sold (an 爱发电 product page). Empty falls back to SUPPORT_URL.
+// Where each paid series is sold (an 爱发电 product page). Keep empty until the one-time product and delivery have been verified.
 const PACK_SHOP_URLS = { washi: "", ribbon: "", ticket: "", flora: "", all: "" };
 // A 兑换码 names its series by its prefix: WASHI-7K3M-Q9TX.
 const PACK_CODE_PREFIXES = { WASHI: "washi", RIBBON: "ribbon", TICKET: "ticket", FLORA: "flora", ALL: "all" };
@@ -745,7 +761,7 @@ function loadState() {
 // Large media (photos, legacy ink images, handwriting strokes) lives in IndexedDB.
 // localStorage keeps the journal text plus "opmedia:" references, so it stays far below its quota.
 // The in-memory state always holds the full values, so rendering, export and snapshots are unchanged.
-const MEDIA_DB_NAME = "openpages-media";
+const MEDIA_DB_NAME = "openpages-media" + (bookId ? "-" + bookId : "");
 const MEDIA_STORE = "media";
 const MEDIA_REF_PREFIX = "opmedia:v1:";
 const MEDIA_INLINE_LIMIT = 2048;
@@ -823,7 +839,7 @@ function serializeStateForStorage(snapshot) {
       if (!dataUrlRefCache.has(value)) dataUrlRefCache.set(value, hashMediaValue(value));
       return reference(value, dataUrlRefCache.get(value));
     }
-    if (key === "strokes" && Array.isArray(value) && value.length) {
+    if (["strokes", "left", "right"].includes(key) && Array.isArray(value) && value.length) {
       // Finished strokes never change, so length plus the last stroke identifies an unchanged array.
       const cached = strokeRefCache.get(value);
       if (cached && cached.length === value.length && cached.last === value[value.length - 1]) {
@@ -911,7 +927,7 @@ function resolveMediaRef(ref, media, missing, key) {
   if (media.has(id)) return clonePageValue(media.get(id));
   missing.add(id);
   // Strokes must stay an array for the canvas code; images keep the reference so nothing else is overwritten.
-  return key === "strokes" ? [] : ref;
+  return ["strokes", "left", "right"].includes(key) ? [] : ref;
 }
 
 // Loads referenced media back into the in-memory state before the first render.
@@ -1054,7 +1070,12 @@ async function syncExternalState(raw) {
   if (saved.lastSavedAt === knownStoredRevision || saved.lastSavedAt !== readStoredRevision()) return;
   syncEntryFromForm();
   const editing = hasPendingChanges || drawActive || pageTurnInProgress;
+  const oldPacks = (state.unlockedPacks || []).join();
   const currentPageChanged = adoptExternalState(saved, refs, { keepEdited: editing });
+  if (oldPacks !== state.unlockedPacks.join()) {
+    renderPackShelf();
+    renderRibbon();
+  }
   // Edits still pending here are written on top of the adopted journal.
   if (editing) persistState();
   applyGlobalSettings();
@@ -1182,6 +1203,7 @@ function scheduleToastHide(delay) {
 // `action` adds one button (e.g. 撤销) and keeps the toast up long enough to reach it.
 function notify(message, action = null) {
   if (!elements.actionToast) return;
+  elements.actionToast.classList.remove("is-intro");
   elements.actionToast.replaceChildren(document.createTextNode(message));
   elements.actionToast.classList.toggle("has-action", Boolean(action));
   if (action) {
@@ -2022,6 +2044,7 @@ function loadEntryIntoForm() {
   renderPageHistory();
   renderMood();
   renderDailyPrompt();
+  renderToolDock();
   restoreInk();
 }
 
@@ -2274,17 +2297,163 @@ function migrateOpenTasks() {
   persistState();
 }
 
-function exportCurrentDay() {
-  syncEntryFromForm();
-  const payload = {
-    date: state.selectedDate,
-    entry: currentEntry(),
-    health: state.health?.summaries?.[state.selectedDate] || null,
-    exportedAt: new Date().toISOString(),
-  };
-  downloadJson(payload, `openpages-day-${state.selectedDate}.json`);
-  notify("已导出当前日页");
+function positionSticker(button, sticker, moving = false) {
+  const layer = elements.stickerLayer;
+  const w = layer.clientWidth, h = layer.clientHeight;
+  if (!w || !h) return;
+  const both = [".paper-page--left", ".paper-page--right"].every((sel) =>
+    elements.journalSpread.querySelector(sel)?.getClientRects().length);
+  const side = both ? (sticker.x + button.offsetWidth / 2 < w / 2 ? "left" : "right")
+    : elements.journalSpread.dataset.mobilePage === "ink" ? "right" : "left";
+  const width = both ? w / 2 : w;
+  if (!sticker.side || !Number.isFinite(sticker.rx) || !Number.isFinite(sticker.ry) || moving) {
+    sticker.side = side;
+    sticker.rx = clamp((sticker.x + button.offsetWidth / 2 - (both && side === "right" ? width : 0)) / width, 0, 1);
+    sticker.ry = clamp((sticker.y + button.offsetHeight / 2) / h, 0, 1);
+  }
+  if (!both && sticker.side !== side) {
+    button.style.display = "none";
+    return;
+  }
+  const padX = Math.max(5, button.offsetWidth * (Number(button.style.scale) - 1) / 2 + 5);
+  const padY = Math.max(5, button.offsetHeight * (Number(button.style.scale) - 1) / 2 + 5);
+  const x = width * sticker.rx + (both && sticker.side === "right" ? width : 0);
+  button.style.left = clamp(x - button.offsetWidth / 2, padX, w - button.offsetWidth - padX) + "px";
+  button.style.top = clamp(h * sticker.ry - button.offsetHeight / 2, padY, h - button.offsetHeight - padY) + "px";
 }
+
+function updateStickerTools() {
+  $("#cutoutTools").hidden = !elements.stickerLayer.querySelector(".is-selected")?.getClientRects().length;
+}
+
+function showBooks() {
+  try {
+    const books = [{ id: "", name: "我的手帐" }, ...localBooks()];
+    $("#bookChoices").replaceChildren(...books.map(({ id, name }) => {
+      const button = document.createElement("button");
+      button.textContent = name + (id === bookId ? " · 当前" : "");
+      button.disabled = id === bookId;
+      button.onclick = () => openBook(id);
+      return button;
+    }));
+    $("#bookDialog").showModal();
+  } catch { notify("书架读取失败，请先备份本册"); }
+}
+
+function openBook(id) {
+  if (hasPendingChanges && !flushState()) {
+    $("#bookDialog").close();
+    return notify("本册尚未保存，请确认保存成功后再切换");
+  }
+  location.assign(location.pathname + (id ? "?book=" + id : ""));
+}
+
+function bindJournalExtras() {
+  for (const trigger of [elements.privacyButton, $("#shadeMobile")]) {
+    trigger.onclick = () => $("#privacyShade").showModal();
+  }
+  $("#bookshelf").onclick = showBooks;
+  if (bookId) $("#returnToNotebook span").textContent = localBooks().find((book) => book.id === bookId)?.name || "我的手帐";
+  $("#createBook").onsubmit = (event) => {
+    event.preventDefault();
+    const name = $("#newBookName").value.trim();
+    try {
+      const books = localBooks();
+      if (!name || name === "我的手帐" || books.some((book) => book.name === name)) {
+        $("#bookHint").textContent = "请取一个尚未使用的名字";
+        return;
+      }
+      const id = crypto.randomUUID();
+      localStorage.setItem(BOOK_LIST_KEY, JSON.stringify([...books, { id, name }]));
+      $("#newBookName").value = "";
+      openBook(id);
+    } catch { $("#bookHint").textContent = "无法创建手帐，请检查本机存储空间"; }
+  };
+  $("#cutoutFile").onchange = async (event) => {
+    const file = event.target.files[0];
+    event.target.value = "";
+    if (!file) return;
+    const key = pageHistoryKey();
+    try {
+      const photo = await compressPhoto(file, true);
+      if (key !== pageHistoryKey()) return notify("已换页，请在目标页重新选择照片");
+      closeMobilePanel();
+      addSticker("photo", elements.stickerLayer.clientWidth / 2 - 80, Math.min(306, elements.stickerLayer.clientHeight * 0.45), photo);
+    } catch { notify("无法读取照片，请换一张试试"); }
+  };
+  $("#cutoutTools").onclick = (event) => {
+    const op = event.target.closest("button")?.dataset.op;
+    const item = currentEntry().stickers.find((sticker) => sticker.id === selectedStickerId);
+    if (!op || !item) return;
+    if (op === "delete") return deleteSelectedSticker();
+    if (op === "done") selectedStickerId = null;
+    else {
+      if (op === "rotate") item.rotate = (Number(item.rotate || 0) + 15) % 360;
+      else item.scale = clamp((item.scale || 1) + Number(op), 0.6, 1.8);
+      persistState();
+    }
+    renderStickers();
+  };
+  document.addEventListener("pointerdown", (event) => {
+    if (!selectedStickerId || event.target.closest(".placed-sticker,#cutoutTools,#rightDock,dialog,[data-open-mobile-panel]")) return;
+    selectedStickerId = null;
+    elements.stickerLayer.querySelector(".is-selected")?.classList.remove("is-selected");
+    updateStickerTools();
+  }, true);
+  if (typeof ResizeObserver === "function") new ResizeObserver(() => { if (!dragSticker) renderStickers(); }).observe(elements.stickerLayer);
+}
+
+async function exportCurrentDay() {
+  syncEntryFromForm();
+  const entry = clonePageValue(capturePageGroup(currentEntry()));
+  const key = state.selectedDate;
+  const canvas = $("#shareCanvas"), ctx = canvas.getContext("2d");
+  const photo = entry.stickers.find((item) => item.type === "photo")?.photo || entry.photos[0]?.src;
+  const text = entry.text || [...moduleTexts(entry.week), ...moduleTexts(entry.modules), entry.focus].filter(Boolean).join("\n");
+  ctx.fillStyle = "#faf7ed";
+  ctx.fillRect(0, 0, 1080, 1440);
+  ctx.fillStyle = "#d7cebc";
+  for (let y = 50; y < 1420; y += 36) for (let x = 50; x < 1050; x += 36) ctx.fillRect(x, y, 2, 2);
+  ctx.fillStyle = "#344b3f";
+  ctx.font = "48px Baskerville,serif";
+  ctx.fillText("开页    OpenPages", 90, 1340);
+  ctx.font = "bold 66px 'Songti SC',serif";
+  ctx.fillText(entry.title || key, 90, 165, 895);
+  let y = 288;
+  if (/^data:image\/(jpeg|png|webp|gif);base64,/.test(photo)) {
+    const image = new Image();
+    image.src = photo;
+    try {
+      await image.decode();
+      const scale = Math.min(900 / image.width, 625 / image.height);
+      ctx.drawImage(image, (1080 - image.width * scale) / 2, 230, image.width * scale, image.height * scale);
+      y += image.height * scale + 45;
+    } catch { /* The preview shows what can be decoded on this device. */ }
+  }
+  ctx.font = "47px 'Kaiti SC',serif";
+  let line = "";
+  for (const ch of text) {
+    if (ch === "\n" || ctx.measureText(line + ch).width > 895) {
+      ctx.fillText(line, 90, y);
+      line = "";
+      y += 82;
+    }
+    if (y > 1230) break;
+    if (ch !== "\n") line += ch;
+  }
+  ctx.fillText(line, 90, y);
+  const side = entry.marks?.left?.length ? "left" : "right";
+  if (!photo && !text && entry.marks?.[side]?.length) {
+    ctx.save();
+    ctx.translate(260, 180);
+    entry.marks[side].forEach((stroke) => drawMark(ctx, stroke, 560));
+    ctx.restore();
+  }
+  $("#saveCard").href = canvas.toDataURL("image/png");
+  $("#saveCard").download = "OpenPages-" + key + ".png";
+  if (!$("#shareDialog").open) $("#shareDialog").showModal();
+}
+
 
 function downloadJson(payload, filename) {
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
@@ -3154,7 +3323,7 @@ function renderPhotos() {
   });
 }
 
-async function compressPhoto(file) {
+async function compressPhoto(file, reencode = false) {
   const source = await new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.addEventListener("load", () => resolve(String(reader.result)));
@@ -3169,7 +3338,7 @@ async function compressPhoto(file) {
   });
   const maxSide = 1600;
   const scale = Math.min(1, maxSide / Math.max(image.naturalWidth, image.naturalHeight));
-  if (scale === 1 && file.size < 900_000) return source;
+  if (!reencode && scale === 1 && file.size < 900_000) return source;
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
   canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
@@ -3180,10 +3349,13 @@ async function compressPhoto(file) {
 async function addPhotos(files) {
   const images = [...files].filter((file) => file.type.startsWith("image/"));
   if (!images.length) return;
+  const target = pageHistoryKey();
+  let added = 0;
   notify(`正在整理 ${images.length} 张图片`);
   for (const file of images) {
     try {
       const src = await compressPhoto(file);
+      if (pageHistoryKey() !== target) return notify(`已切换页面，停止添加。已加入 ` + added + " 张");
       currentEntry().photos.unshift({
         id: crypto.randomUUID(),
         name: file.name,
@@ -3191,15 +3363,16 @@ async function addPhotos(files) {
         caption: "",
         createdAt: new Date().toISOString(),
       });
+      added++;
+      persistState();
     } catch {
-      notify(`${file.name} 读取失败`);
+      continue; // Report partial failures once, after the last file.
     }
   }
   renderPhotos();
   scheduleStats();
   renderSearch();
-  persistState();
-  notify(`已加入 ${images.length} 张图片`);
+  notify("已加入 " + added + " 张图片" + (added < images.length ? "，另有 " + (images.length - added) + " 张未能读取" : ""));
 }
 
 function renderMetrics() {
@@ -3290,7 +3463,7 @@ function recentDateKeys(endKey, count) {
 // plus copies saved by hand. Restoring first keeps the current content, so it can be undone.
 const VERSION_FIELDS = [
   "title", "mode", "mood", "text", "html", "focus", "tasks", "tags", "fragments", "bullets",
-  "metrics", "stamp", "pagePalette", "pageAccent", "habits", "week", "modules", "strokes",
+  "metrics", "stamp", "pagePalette", "pageAccent", "habits", "week", "modules", "strokes", "marks", "stickers", "photos",
 ];
 const AUTO_VERSION_GAP_MS = 30 * 60_000;
 const AUTO_VERSION_LIMIT = 6;
@@ -3355,6 +3528,8 @@ function restoreEntryVersion(id) {
   if (!snapshot) return;
   addEntryVersion(entry, versionData(entry), "restore");
   Object.assign(entry, clonePageValue(snapshot.data));
+  forgetPageSteps(markHistory);
+  forgetPageSteps(markFuture);
   inkRedoByDate.set(pageHistoryKey(), []);
   autoVersionTimes.set(pageHistoryKey(), Date.now());
   loadEntryIntoForm();
@@ -4482,10 +4657,17 @@ function renderCustomTemplates() {
   });
 }
 
+function moduleTexts(value, path = "") {
+  if (value && typeof value === "object") {
+    return Object.entries(value).flatMap(([key, child]) =>
+      moduleTexts(child, /^\d{4}-\d{2}-\d{2}$/.test(key) ? key + " " : path));
+  }
+  const text = String(value ?? "").trim();
+  return text && value !== false && value !== 0 ? [path + text] : [];
+}
+
 function hasModuleContent(entry) {
-  return Object.values(entry.modules || {}).some((module) =>
-    Object.values(module || {}).some((value) => String(value ?? "").trim() && Number(value) !== 0)
-  );
+  return moduleTexts(entry.modules).length > 0;
 }
 
 function hasUserContent(entry, key = state.selectedDate) {
@@ -4494,6 +4676,11 @@ function hasUserContent(entry, key = state.selectedDate) {
     (entry.text || "").trim() ||
       (entry.html || "").replace(/<[^>]*>/g, "").trim() ||
       entry.focus.trim() ||
+      entry.mood ||
+      (pageScopeForMode(entry.mode) === "day" && entry.title?.trim() && !isDefaultDayTitle(entry.title) && entry.title !== modePresets()[entry.mode]?.title) ||
+      Object.values(entry.marks || {}).some((list) => list?.length) ||
+      Object.values(entry.habits || {}).some(Boolean) ||
+      (entry.metrics && (entry.metrics.energy !== 3 || entry.metrics.stress !== 2 || entry.metrics.sleep !== 7)) ||
       entry.ink ||
       entry.strokes.length ||
       entry.tags.length ||
@@ -4559,7 +4746,7 @@ function searchablePageText(group, key) {
     ...(group.tasks || []).filter((item) => !DEFAULT_TASK_TEXTS.includes(item.text)).map((item) => item.text),
     ...(group.photos || []).map((item) => `${item.name || ""} ${item.caption || ""}`),
     ...Object.entries(group.week || {}).flat(),
-    ...Object.values(group.modules || {}).flatMap((module) => Object.values(module || {})),
+    ...moduleTexts(group.modules),
   ].filter(Boolean).join(" ");
 }
 
@@ -4781,7 +4968,7 @@ function pageGroupExcerpt(group) {
   return String(value || "打开当天内页").replace(/\s+/g, " ").slice(0, 34);
 }
 
-function addSticker(type, x, y) {
+function addSticker(type, x, y, photo = "") {
   const item = packItem(type);
   if (item && !isPackUnlocked(item.pack)) {
     openPackDialog(item.pack);
@@ -4802,13 +4989,14 @@ function addSticker(type, x, y) {
     rotate: Math.round((Math.random() * (item?.pack === "washi" ? 4 : 8) - (item?.pack === "washi" ? 2 : 4)) * 10) / 10,
   };
   if (item?.fields.length) sticker.fields = { date: packDateLabel(state.selectedDate) };
+  if (photo) Object.assign(sticker, { type: "photo", className: "photo-cutout", photo, text: "照片" });
   currentEntry().stickers.push(sticker);
   selectedStickerId = sticker.id;
   renderStickers();
   const placed = elements.stickerLayer.querySelector(`[data-sticker-id="${sticker.id}"]`);
   placed?.classList.add("is-dropping");
   placed?.addEventListener("animationend", () => placed.classList.remove("is-dropping"), { once: true });
-  notify(item?.fields.length ? "贴好了。再点一下这张贴纸，可以改上面的字" : "贴纸已放到页面上");
+  if (item?.fields.length) notify("再点一下这张贴纸，可以改上面的字");
   persistState();
 }
 
@@ -4823,10 +5011,15 @@ function renderStickers() {
     button.classList.toggle("is-selected", sticker.id === selectedStickerId);
     button.classList.toggle("is-dragging", Boolean(dragSticker?.moved && dragSticker.id === sticker.id));
     button.dataset.stickerId = sticker.id;
-    button.style.left = `${sticker.x}px`;
-    button.style.top = `${sticker.y}px`;
+    button.style.scale = String(clamp(Number(sticker.scale) || 1, 0.6, 1.8));
     button.style.setProperty("--rotate", `${sticker.rotate}deg`);
-    if (item) {
+    if (sticker.type === "photo" && /^data:image\/(png|jpeg|webp);base64,/.test(sticker.photo)) {
+      const image = new Image();
+      image.src = sticker.photo;
+      image.alt = "照片";
+      image.draggable = false;
+      button.append(image);
+    } else if (item) {
       // Painted stickers are drawn as images: cheap to move, and their filters never clash.
       button.classList.toggle("is-editable", item.fields.length > 0);
       button.style.width = `${item.w}px`;
@@ -4843,7 +5036,9 @@ function renderStickers() {
       renderStickers();
     });
     elements.stickerLayer.append(button);
+    positionSticker(button, sticker);
   });
+  updateStickerTools();
 }
 
 function startStickerMove(event) {
@@ -4862,11 +5057,14 @@ function startStickerMove(event) {
     id,
     startX: event.clientX,
     startY: event.clientY,
-    stickerX: sticker.x,
-    stickerY: sticker.y,
+    stickerX: event.currentTarget.offsetLeft,
+    stickerY: event.currentTarget.offsetTop,
+    button: event.currentTarget,
     wasSelected,
   };
-  renderStickers();
+  event.preventDefault();
+  elements.stickerLayer.querySelectorAll("button").forEach((button) => button.classList.toggle("is-selected", button === event.currentTarget));
+  updateStickerTools();
 }
 
 function moveSticker(event) {
@@ -4878,7 +5076,7 @@ function moveSticker(event) {
   dragSticker.moved = true;
   sticker.x = clamp(dragSticker.stickerX + event.clientX - dragSticker.startX, 0, spread.width - 70);
   sticker.y = clamp(dragSticker.stickerY + event.clientY - dragSticker.startY, 0, spread.height - 34);
-  renderStickers();
+  positionSticker(dragSticker.button, sticker, true);
 }
 
 function endStickerMove(event) {
@@ -4893,7 +5091,7 @@ function endStickerMove(event) {
     openStickerEditor(id);
     return;
   }
-  if (!still) persistState();
+  if (moved) persistState();
 }
 
 function clamp(value, min, max) {
@@ -4906,10 +5104,18 @@ function deleteSelectedSticker() {
     return;
   }
   const entry = currentEntry();
+  const key = pageHistoryKey();
+  const index = entry.stickers.findIndex((item) => item.id === selectedStickerId);
+  const deleted = entry.stickers[index];
   entry.stickers = entry.stickers.filter((sticker) => sticker.id !== selectedStickerId);
   selectedStickerId = null;
   renderStickers();
-  notify("已删除贴纸");
+  notify("已删除贴纸", { label: "撤销", run() {
+    if (pageHistoryKey() !== key || !deleted || currentEntry().stickers.some((item) => item.id === deleted.id)) return;
+    currentEntry().stickers.splice(index, 0, deleted);
+    renderStickers();
+    persistState();
+  } });
   persistState();
 }
 
@@ -4972,7 +5178,7 @@ function schedulePackPaint() {
   else window.setTimeout(run, 16);
 }
 
-function packImage(type, values, width, height, { lazy = false } = {}) {
+function packImage(type, values, width, height, { lazy = false, priority = false } = {}) {
   const api = packApi();
   if (!api) return document.createTextNode("");
   const words = api.valuesFor(type, values || {});
@@ -4981,10 +5187,13 @@ function packImage(type, values, width, height, { lazy = false } = {}) {
   if (!lazy || packImageCache.has(key)) return svgImage(draw(), width, height);
   const image = svgImage("", width, height);
   image.classList.add("is-painting");
-  packPaintQueue.push(() => {
+  const paint = () => {
+    if (!image.isConnected) return;
     image.src = draw();
     image.classList.remove("is-painting");
-  });
+  };
+  if (priority) packPaintQueue.unshift(paint);
+  else packPaintQueue.push(paint);
   schedulePackPaint();
   return image;
 }
@@ -5054,8 +5263,14 @@ function readStoredPacks() {
   }
 }
 
-function syncUnlockedPacks() {
-  state.unlockedPacks = [...new Set([...(state.unlockedPacks || []), ...readStoredPacks()])];
+function syncUnlockedPacks(extra = []) {
+  state.unlockedPacks = [...new Set([...(state.unlockedPacks || []), ...readStoredPacks(), ...extra])];
+  if (!state.unlockedPacks.length) return;
+  try {
+    localStorage.setItem(PACKS_KEY, JSON.stringify(state.unlockedPacks));
+  } catch {
+    // The full journal and its backups also carry the collection.
+  }
 }
 
 function isPackUnlocked(pack) {
@@ -5064,24 +5279,29 @@ function isPackUnlocked(pack) {
 }
 
 function unlockPack(pack) {
-  state.unlockedPacks = [...new Set([...(state.unlockedPacks || []), pack])];
-  try {
-    localStorage.setItem(PACKS_KEY, JSON.stringify(state.unlockedPacks));
-  } catch {
-    // Storage blocked: the unlock still travels with the journal and its backups.
-  }
+  syncUnlockedPacks([pack]);
   persistState();
   renderPackShelf();
   renderRibbon();
 }
 
 let packCodeList = null;
-async function loadPackCodes() {
-  if (packCodeList) return packCodeList;
-  const response = await fetch("./assets/pack-codes.json", { cache: "no-cache" });
-  if (!response.ok) throw new Error(`pack codes ${response.status}`);
-  packCodeList = await response.json();
-  return packCodeList;
+async function loadPackCodes(refresh = false) {
+  if (!refresh && packCodeList) return packCodeList;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const response = await fetch("./assets/pack-codes.json", {
+      cache: refresh ? "no-store" : "no-cache", signal: controller.signal,
+    });
+    if (!response.ok) throw new Error(`pack codes ${response.status}`);
+    const data = await response.json();
+    if (!Object.values(PACK_CODE_PREFIXES).every(id => Array.isArray(data?.packs?.[id]))) throw new Error("Incomplete code list");
+    packCodeList = data;
+    return data;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // "washi 7k3m q9tx", "WASHI-7K3M-Q9TX" and "WASHI7K3MQ9TX" are the same code.
@@ -5102,15 +5322,14 @@ async function redeemPackCode(raw) {
   const parsed = canonicalPackCode(raw);
   if (!parsed) return { ok: false, message: "兑换码的格式不对，应该像这样：WASHI-7K3M-Q9TX" };
   if (!globalThis.crypto?.subtle) return { ok: false, message: "这个地址暂时不能验证兑换码，请从 https 开头的地址打开开页" };
-  let list;
   try {
-    list = await loadPackCodes();
+    const hash = (await sha256Hex(`openpages-pack:${parsed.code}`)).slice(0, 16);
+    const matches = list => list.packs[parsed.pack].includes(hash);
+    if (!matches(await loadPackCodes()) && !matches(await loadPackCodes(true))) {
+      return { ok: false, message: "没有找到这个兑换码，请核对订单里的完整兑换码。" };
+    }
   } catch {
-    return { ok: false, message: "需要联网验证一次兑换码，连上网再试" };
-  }
-  const hash = (await sha256Hex(`openpages-pack:${parsed.code}`)).slice(0, 16);
-  if (!(list.packs?.[parsed.pack] || []).includes(hash)) {
-    return { ok: false, message: "没有找到这个兑换码，请再核对一下。码里不会出现 0、O、1、I" };
+    return { ok: false, message: "暂时无法更新兑换码列表，请联网后再试。已解锁的素材仍可使用。" };
   }
   unlockPack(parsed.pack);
   return { ok: true, pack: parsed.pack };
@@ -5126,14 +5345,17 @@ function renderPackShelf() {
   }
   const intro = document.createElement("div");
   intro.className = "pack-shelf__intro";
-  const introText = document.createElement("div");
-  introText.innerHTML = "<strong>精选系列</strong><span>手绘的胶带、票据、植物和书签。每套 ¥3，四套一起 ¥9。</span>";
-  const codeButton = document.createElement("button");
-  codeButton.type = "button";
-  codeButton.className = "pack-shelf__code";
-  codeButton.textContent = "输入兑换码";
-  codeButton.addEventListener("click", () => openPackDialog(null));
-  intro.append(introText, codeButton);
+  const complete = api.list.every(pack => isPackUnlocked(pack.id));
+  intro.innerHTML = '<strong>精选系列</strong><button type="button" class="pack-shelf__code">输入兑换码</button>';
+  intro.querySelector("button").addEventListener("click", () => openPackDialog("redeem"));
+  const album = document.createElement("button");
+  album.type = "button";
+  album.className = "pack-album";
+  album.append(samplePaper(newSample(), false));
+  const caption = document.createElement("span");
+  caption.textContent = complete ? "四套已集齐 · 翻开试贴页" : `四套合集 · ${api.bundle.price}　翻开试贴页 ›`;
+  album.append(caption);
+  album.addEventListener("click", () => openPackDialog("all"));
   const cards = api.list.map((pack) => {
     const owned = isPackUnlocked(pack.id);
     const card = document.createElement("article");
@@ -5158,13 +5380,12 @@ function renderPackShelf() {
         button.type = "button";
         button.className = "pack-sample";
         button.dataset.packItem = type;
-        button.title = item.fields.length ? `${item.label} · 可以改字` : item.label;
-        button.setAttribute("aria-label", owned ? `贴上${item.label}` : `${item.label}（未解锁）`);
+        button.title = !owned ? `试贴 · ${item.label}` : item.fields.length ? `${item.label} · 可以改字` : item.label;
+        button.setAttribute("aria-label", owned ? `贴上${item.label}` : `试贴${item.label}`);
         button.append(packImage(type, { date: packDateLabel(state.selectedDate) }, item.w, item.h, { lazy: true }));
-        if (!owned) button.insertAdjacentHTML("beforeend", '<span class="pack-lock" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M3.5 5V3.8a2.5 2.5 0 0 1 5 0V5M2.8 5h6.4v4.6H2.8Z"/></svg></span>');
         button.addEventListener("click", () => {
           if (!isPackUnlocked(pack.id)) {
-            openPackDialog(pack.id);
+            openPackDialog(pack.id, type);
             return;
           }
           const spread = elements.journalSpread.getBoundingClientRect();
@@ -5179,13 +5400,13 @@ function renderPackShelf() {
       const unlock = document.createElement("button");
       unlock.type = "button";
       unlock.className = "pack-card__unlock";
-      unlock.textContent = `解锁这套 · ${pack.price}`;
+      unlock.textContent = "在样页上试贴";
       unlock.addEventListener("click", () => openPackDialog(pack.id));
       card.append(unlock);
     }
     return card;
   });
-  shelf.replaceChildren(intro, ...cards);
+  shelf.replaceChildren(intro, album, ...cards);
 }
 
 function renderRibbonPicker(grid, owned) {
@@ -5208,14 +5429,14 @@ function renderRibbonPicker(grid, owned) {
     button.type = "button";
     button.className = "ribbon-option";
     button.setAttribute("aria-pressed", String(pressed));
-    button.title = label;
-    button.setAttribute("aria-label", locked ? `${label}（未解锁）` : label);
+    button.title = locked ? `试用 · ${label}` : label;
+    button.setAttribute("aria-label", button.title);
+    button.classList.toggle("is-preview", locked);
     if (image) button.append(image);
     else button.insertAdjacentHTML("beforeend", '<span class="ribbon-option__none" aria-hidden="true"></span>');
-    if (locked) button.insertAdjacentHTML("beforeend", '<span class="pack-lock" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M3.5 5V3.8a2.5 2.5 0 0 1 5 0V5M2.8 5h6.4v4.6H2.8Z"/></svg></span>');
     button.addEventListener("click", () => {
       if (locked) {
-        openPackDialog("ribbon");
+        openPackDialog("ribbon", label);
         return;
       }
       onPick();
@@ -5385,9 +5606,9 @@ function marksFor(entry, side) {
 function setMarksFor(entry, side, list, record = true) {
   marksFor(entry, side);
   if (record) {
-    markHistory.push({ key: state.selectedDate, group: entry.activePageGroup || 0, side, before: entry.marks[side] });
+    markHistory.push({ key: pageHistoryKey(), side, before: entry.marks[side] });
     if (markHistory.length > 80) markHistory.shift();
-    markFuture.length = 0;
+    forgetPageSteps(markFuture);
   }
   entry.marks = { ...entry.marks, [side]: list };
 }
@@ -5424,7 +5645,7 @@ function renderToolDock() {
       </div>
       <div class="tool-dock__ink" role="group" aria-label="笔型、颜色和粗细"></div>`;
     dock.addEventListener("click", (event) => {
-      const tool = event.target.closest("[data-tool]");
+      const tool = event.target.closest("button[data-tool]");
       const color = event.target.closest("[data-tool-color]");
       const size = event.target.closest("[data-tool-size]");
       const kind = event.target.closest("[data-pen-kind]");
@@ -5462,14 +5683,14 @@ function renderToolDock() {
   const custom = !colors.includes(current) ? current : "";
   ink.innerHTML = activeTool === "eraser"
     ? `<span class="tool-hint">划过哪一笔，就擦掉整笔</span><span class="tool-dock__sep" aria-hidden="true"></span><button type="button" class="tool-kind" data-clear-page>清空本页手写</button><span class="tool-dock__sep" aria-hidden="true"></span>`
-    + `<button type="button" class="tool-step" data-tool-undo aria-label="撤销一笔" ${markHistory.length ? "" : "disabled"}><svg viewBox="0 0 20 20"><path d="M7.5 6.5L4 10l3.5 3.5M4.5 10h7a4 4 0 0 1 0 8"/></svg></button>`
-    + `<button type="button" class="tool-step" data-tool-redo aria-label="重做一笔" ${markFuture.length ? "" : "disabled"}><svg viewBox="0 0 20 20"><path d="M12.5 6.5L16 10l-3.5 3.5M15.5 10h-7a4 4 0 0 0 0 8"/></svg></button>`
+    + `<button type="button" class="tool-step" data-tool-undo aria-label="撤销一笔" ${lastPageStep(markHistory) >= 0 ? "" : "disabled"}><svg viewBox="0 0 20 20"><path d="M7.5 6.5L4 10l3.5 3.5M4.5 10h7a4 4 0 0 1 0 8"/></svg></button>`
+    + `<button type="button" class="tool-step" data-tool-redo aria-label="重做一笔" ${lastPageStep(markFuture) >= 0 ? "" : "disabled"}><svg viewBox="0 0 20 20"><path d="M12.5 6.5L16 10l-3.5 3.5M15.5 10h-7a4 4 0 0 0 0 8"/></svg></button>`
     : `${kinds}<span class="tool-group">${colors.map((color) => `<button type="button" class="tool-swatch" data-tool-color="${color}" style="--swatch:${color}" aria-label="颜色" aria-pressed="${color === current}"></button>`).join("")}`
     + `<label class="tool-swatch tool-swatch--custom" style="--swatch:${custom || "conic-gradient(#e66 0 25%, #eb5 0 50%, #5b8 0 75%, #58c 0)"}" aria-pressed="${Boolean(custom)}" title="自定义颜色"><input type="color" data-custom-color value="${/^#[0-9a-f]{6}$/i.test(current) ? current : "#2f3330"}" aria-label="自定义颜色"></label></span>`
     + `<span class="tool-dock__sep" aria-hidden="true"></span>`
     + (activeTool === "pen" ? `<span class="tool-group">${[1, 2, 3].map((size) => `<button type="button" class="tool-size" data-tool-size="${size}" aria-label="${["细", "中", "粗"][size - 1]}" aria-pressed="${size === toolSize}"><i style="--dot:${2 + size * 2}px"></i></button>`).join("")}</span><span class="tool-dock__sep" aria-hidden="true"></span>` : "")
-    + (activeTool === "eraser" ? "" : `<button type="button" class="tool-step" data-tool-undo aria-label="撤销一笔" ${markHistory.length ? "" : "disabled"}><svg viewBox="0 0 20 20"><path d="M7.5 6.5L4 10l3.5 3.5M4.5 10h7a4 4 0 0 1 0 8"/></svg></button>`
-    + `<button type="button" class="tool-step" data-tool-redo aria-label="重做一笔" ${markFuture.length ? "" : "disabled"}><svg viewBox="0 0 20 20"><path d="M12.5 6.5L16 10l-3.5 3.5M15.5 10h-7a4 4 0 0 0 0 8"/></svg></button>`);
+    + (activeTool === "eraser" ? "" : `<button type="button" class="tool-step" data-tool-undo aria-label="撤销一笔" ${lastPageStep(markHistory) >= 0 ? "" : "disabled"}><svg viewBox="0 0 20 20"><path d="M7.5 6.5L4 10l3.5 3.5M4.5 10h7a4 4 0 0 1 0 8"/></svg></button>`
+    + `<button type="button" class="tool-step" data-tool-redo aria-label="重做一笔" ${lastPageStep(markFuture) >= 0 ? "" : "disabled"}><svg viewBox="0 0 20 20"><path d="M12.5 6.5L16 10l-3.5 3.5M15.5 10h-7a4 4 0 0 0 0 8"/></svg></button>`);
   updatePenCursor();
   placeToolDock();
   dock.querySelectorAll("[data-tool]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.tool === activeTool)));
@@ -5491,7 +5712,9 @@ function penIcon(kind, color) {
 
 function clearPageMarks() {
   const entry = currentEntry();
-  const sides = ["left", "right"].filter((side) => marksFor(entry, side).length);
+  const key = pageHistoryKey();
+  const sides = ["left", "right"].filter((side) =>
+    marksFor(entry, side).length && document.querySelector(".paper-page--" + side)?.getClientRects().length);
   if (!sides.length) {
     notify("这一页还没有手写");
     return;
@@ -5499,7 +5722,7 @@ function clearPageMarks() {
   sides.forEach((side) => setMarksFor(entry, side, []));
   persistState();
   renderMarks();
-  notify("已清空本页手写", { label: "撤销", run: () => sides.forEach(() => undoMark()) });
+  notify("已清空本页手写", { label: "撤销", run: () => { if (pageHistoryKey() === key) sides.forEach(() => undoMark()); } });
 }
 
 // The cursor over the page shows the nib: a dot of the ink's colour and width (a soft bar for the
@@ -5543,25 +5766,31 @@ function placeToolDock() {
     if (host && dock.parentElement !== host) host.prepend(dock);
   }
 }
-function undoMark() {
-  const step = markHistory.pop();
-  if (!step || step.key !== state.selectedDate) return;
-  const entry = currentEntry();
-  markFuture.push({ ...step, before: marksFor(entry, step.side) });
-  entry.marks = { ...entry.marks, [step.side]: step.before };
-  persistState();
-  renderMarks();
+function lastPageStep(stack) {
+  const key = pageHistoryKey();
+  for (let i = stack.length - 1; i >= 0; i--) if (stack[i].key === key) return i;
+  return -1;
 }
 
-function redoMark() {
-  const step = markFuture.pop();
-  if (!step || step.key !== state.selectedDate) return;
+function forgetPageSteps(stack) {
+  const key = pageHistoryKey();
+  for (let i = stack.length - 1; i >= 0; i--) if (stack[i].key === key) stack.splice(i, 1);
+}
+
+function transferMark(from, to) {
+  const index = lastPageStep(from);
+  if (index < 0) return;
+  const [step] = from.splice(index, 1);
   const entry = currentEntry();
-  markHistory.push({ ...step, before: marksFor(entry, step.side) });
+  to.push({ ...step, before: marksFor(entry, step.side) });
   entry.marks = { ...entry.marks, [step.side]: step.before };
   persistState();
   renderMarks();
+  renderToolDock();
 }
+
+function undoMark() { transferMark(markHistory, markFuture); }
+function redoMark() { transferMark(markFuture, markHistory); }
 
 function ensureMarkLayer(page, side) {
   let canvas = page.querySelector(":scope > canvas.mark-layer");
@@ -5634,8 +5863,9 @@ function endMark() {
   const entry = currentEntry();
   if (markStroke.erase) {
     if (markStroke.removed) {
-      markHistory.push({ key: state.selectedDate, group: entry.activePageGroup || 0, side: markStroke.side, before: markStroke.before });
-      markFuture.length = 0;
+      markHistory.push({ key: pageHistoryKey(), side: markStroke.side, before: markStroke.before });
+      if (markHistory.length > 80) markHistory.shift();
+      forgetPageSteps(markFuture);
       persistState();
     }
   } else {
@@ -5868,7 +6098,7 @@ function bindDelight() {
       const rect = cover.getBoundingClientRect();
       const x = (event.clientX - rect.left) / rect.width - 0.5;
       const y = (event.clientY - rect.top) / rect.height - 0.5;
-      const angle = Math.min(1, Math.hypot(x, y) * 2) * 7;
+      const angle = Math.min(1, Math.hypot(x, y) * 2) * 3;
       cover.style.rotate = `${(-y).toFixed(3)} ${x.toFixed(3)} 0 ${angle.toFixed(2)}deg`;
       cover.style.setProperty("--lift", `${(-x * 18).toFixed(1)}px ${(26 - y * 12).toFixed(1)}px`);
     });
@@ -5926,7 +6156,7 @@ function bindDelight() {
       const x = (event.clientX - rect.left) / rect.width - 0.5;
       const y = (event.clientY - rect.top) / rect.height - 0.5;
       card.classList.add("is-leaning");
-      card.style.rotate = `${(-y).toFixed(3)} ${x.toFixed(3)} 0 ${(Math.hypot(x, y) * 6).toFixed(2)}deg`;
+      card.style.rotate = `${(-y).toFixed(3)} ${x.toFixed(3)} 0 ${(Math.hypot(x, y) * 2.5).toFixed(2)}deg`;
       card.style.setProperty("--shine-x", `${((x + 0.5) * 100).toFixed(1)}%`);
       card.style.setProperty("--shine-y", `${((y + 0.5) * 100).toFixed(1)}%`);
     }, { passive: true });
@@ -5974,63 +6204,269 @@ function snapEditorToRules() {
   if (nudge) editor.style.setProperty("margin-top", `${nudge}px`, "important");
 }
 
-function packPreviewImages(packId) {
-  const api = packApi();
-  if (packId === "ribbon") {
-    return [["claret", "leaf"], ["navy", "moon"], ["rose", "pearl"], ["noir", "tassel"]].map(([style, charm]) => ribbonImage(style, charm, 70));
-  }
-  const types = packId
-    ? Object.keys(api.items).filter((type) => api.items[type].pack === packId).slice(0, 4)
-    : ["flora-bouquet", "ticket-postmark", "washi-sakura", "ticket-stamp-mountain"];
-  return types.map((type) => packImage(type, { date: packDateLabel(state.selectedDate) }, api.items[type].w, api.items[type].h, { lazy: true }));
+// A disposable stationery sample. Its choices and coordinates never enter the journal.
+function newSample() {
+  return {
+    washi: "washi-sakura", ticket: "ticket-train", flora: "flora-bouquet",
+    style: "claret", charm: "leaf", rings: "", place: "", positions: {},
+  };
 }
 
-function openPackDialog(packId) {
-  const dialog = document.getElementById("packDialog");
+function samplePaper(sample, interactive) {
+  const paper = $("#samplePaper").content.firstElementChild.cloneNode(true);
   const api = packApi();
-  if (!dialog || !api || typeof dialog.showModal !== "function") return;
-  const pack = packId ? packInfo(packId) : null;
-  const owned = pack ? isPackUnlocked(pack.id) : false;
-  dialog.dataset.pack = pack?.id || "";
-  document.getElementById("packDialogTitle").textContent = pack ? pack.name : "精选系列";
-  document.getElementById("packDialogBlurb").textContent = pack
-    ? pack.blurb
-    : "和纸胶带、丝带书签、复古票据、植物标本，四套手绘素材。买了哪套，就输入那套的兑换码。";
-  document.getElementById("packDialogPreview").replaceChildren(...packPreviewImages(pack?.id || null));
-  const buy = document.getElementById("packDialogBuy");
-  buy.href = PACK_SHOP_URLS[pack?.id || "all"] || SUPPORT_URL;
-  buy.textContent = pack ? `在爱发电购买 · ${pack.price}` : `在爱发电购买 · 四套合集 ${api.bundle.price}`;
-  buy.hidden = owned || !(PACK_SHOP_URLS[pack?.id || "all"] || SUPPORT_URL);
-  const bundle = document.getElementById("packDialogBundle");
-  bundle.hidden = !pack || owned;
-  bundle.textContent = `四套一起 ${api.bundle.price}，一个兑换码全部解锁`;
-  document.getElementById("packCodeInput").value = "";
-  const message = document.getElementById("packDialogMessage");
-  message.textContent = owned ? "这套已经解锁了，在素材里直接点就能用。" : "";
-  message.dataset.tone = owned ? "ok" : "";
+  const values = { date: "2026.12.12", from: "杭州", to: "苏州", place: sample.place || "苏州" };
+  if (sample.rings) {
+    const url = cachedSvgUrl(`sample-rings|${sample.rings}`, () => api.rings(310, false, sample.rings));
+    paper.querySelector(".sample-rings").append(svgImage(url, 38, 310));
+  }
+  paper.querySelector(".sample-ribbon").append(ribbonImage(sample.style, sample.charm, 136));
+  const add = (slot, type) => {
+    const part = paper.querySelector(".sample-" + slot);
+    const item = packItem(type);
+    part.append(packImage(type, values, item.w, item.h, { lazy: !interactive }));
+    if (!interactive) return;
+    part.dataset.slot = slot;
+    part.tabIndex = 0;
+    part.setAttribute("role", "group");
+    part.setAttribute("aria-label", item.label + "，可拖动或用方向键移动");
+    const position = sample.positions[slot];
+    if (position) {
+      part.style.left = position.x + "%";
+      part.style.top = position.y + "%";
+    }
+  };
+  add("washi", sample.washi);
+  add("flora", sample.flora);
+  add("postmark", "ticket-postmark");
+  if (sample.ticket !== "ticket-postmark") add("ticket", sample.ticket);
+  paper.classList.toggle("is-postmark", sample.ticket === "ticket-postmark");
+  return paper;
+}
+
+function packOffer(id) {
+  const api = packApi();
+  const pack = packInfo(id);
+  const remaining = api.list.filter(item => !isPackUnlocked(item.id));
+  const owned = id === "all" ? !remaining.length : isPackUnlocked(id);
+  let detail = owned ? "已拥有" : pack.price;
+  if (id === "all" && remaining.length && remaining.length < api.list.length) {
+    const sum = remaining.reduce((total, item) => total + Number(item.price.slice(1)), 0);
+    detail += ` · 已有 ${api.list.length - remaining.length} 套，余下单买共 ¥${sum}`;
+  }
+  const url = PACK_SHOP_URLS[id];
+  const available = !owned && url && /^https:\/\/(?:www\.)?(?:afdian\.com|ifdian\.net)\/(?!a\/)[^?#]+/i.test(url);
+  return { detail, href: available ? url : "", complete: !remaining.length, owned };
+}
+
+const SAMPLE_LABELS = { washi: "胶带", ribbon: "书签", ticket: "票据", flora: "花草" };
+let trial = null;
+let redeemTimer = null;
+
+function showSamplePage() {
+  $("#packDialogPreview").replaceChildren(samplePaper(trial.sample, true));
+}
+
+function sampleOptions(id) {
+  const api = packApi();
+  if (id === "ribbon") {
+    return [["style", api.ribbonStyles], ["charm", api.ribbonCharms], ["rings", api.ringFinishes]]
+      .flatMap(([key, items]) => Object.entries(items).filter(([, item]) => !item.free)
+        .map(([value, item]) => ({ key, value, label: item.name })));
+  }
+  return Object.entries(api.items).filter(([, item]) => item.pack === id)
+    .map(([value, item]) => ({ key: id, value, label: item.label }));
+}
+
+function renderTrial() {
+  const { id, category, sample } = trial;
+  const api = packApi();
+  const pack = packInfo(id);
+  const offer = packOffer(id);
+  $("#packDialogTitle").textContent = pack.name;
+  showSamplePage();
+  const tabs = $("#sampleTabs");
+  tabs.hidden = id !== "all";
+  tabs.replaceChildren();
+  if (id === "all") {
+    for (const [key, label] of Object.entries(SAMPLE_LABELS)) {
+      const tab = document.createElement("button");
+      tab.type = "button";
+      tab.textContent = label;
+      tab.setAttribute("aria-pressed", String(key === category));
+      tab.addEventListener("click", () => {
+        trial.category = key;
+        renderTrial();
+        tabs.querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
+      });
+      tabs.append(tab);
+    }
+  }
+  const choices = $("#sampleChoices");
+  choices.dataset.category = category;
+  choices.replaceChildren();
+  for (const { key, value, label } of sampleOptions(category)) {
+    const option = document.createElement("button");
+    option.type = "button";
+    option.title = label;
+    option.dataset.key = key;
+    option.setAttribute("aria-label", label);
+    option.setAttribute("aria-pressed", String(sample[key] === value));
+    if (key === "rings") {
+      const swatch = document.createElement("span");
+      swatch.className = "ring-swatch";
+      for (const tone of ["light", "mid", "dark"]) swatch.style.setProperty("--ring-" + tone, api.ringFinishes[value][tone]);
+      option.append(swatch);
+    } else if (key === "style" || key === "charm") {
+      option.append(key === "style" ? ribbonImage(value, "cut", 40) : ribbonImage("oat", value, 30));
+    } else {
+      const item = api.items[value];
+      option.append(packImage(value, { date: "2026.12.12" }, item.w, item.h, { lazy: true, priority: true }));
+    }
+    option.addEventListener("click", () => {
+      if (key === "rings" && sample[key] === value) sample[key] = "";
+      else sample[key] = value;
+      delete sample.positions[key];
+      for (const other of choices.querySelectorAll(`[data-key="${key}"]`)) {
+        other.setAttribute("aria-pressed", String(option === other && sample[key] === value));
+      }
+      showSamplePage();
+    });
+    choices.append(option);
+  }
+  $("#samplePlace").hidden = category !== "ticket";
+  $("#samplePlace input").value = sample.place;
+  const buy = $("#packDialogBuy");
+  buy.hidden = !offer.href;
+  if (offer.href) {
+    buy.href = offer.href;
+    buy.textContent = `在爱发电购买 · ${pack.price}`;
+  } else buy.removeAttribute("href");
+  const status = !offer.href && !offer.owned ? " · 暂未开售" : "";
+  const contents = { washi: "八卷和纸胶带", ticket: "九款票据与邮戳", flora: "十二款花草与纸品", ribbon: "丝带、坠饰和活页环" };
+  $("#packDialogBlurb").textContent = (contents[id] ? contents[id] + " · " : "") + offer.detail + status;
+  const bundle = $("#packDialogBundle");
+  bundle.hidden = id === "all" || offer.complete;
+  bundle.textContent = `看四套合集 · ${api.bundle.price} ›`;
+}
+
+function openPackDialog(id, selected) {
+  const dialog = $("#packDialog");
+  if (!dialog || !packApi() || typeof dialog.showModal !== "function") return;
+  clearTimeout(redeemTimer);
+  const redeem = id === "redeem";
+  dialog.dataset.pack = id;
+  $("#sampleBook").hidden = redeem;
+  $("#redeemSection").open = redeem;
+  $("#packCodeInput").value = "";
+  $("#packDialogMessage").textContent = "";
+  $("#packRedeemButton").disabled = false;
+  trial = { id, category: id === "all" ? "washi" : id, sample: newSample() };
+  if (redeem) {
+    $("#packDialogTitle").textContent = "兑换精选系列";
+    $("#packDialogBuy").hidden = true;
+    $("#packDialogBuy").removeAttribute("href");
+  } else {
+    const choice = selected && sampleOptions(id).find(item => item.value === selected || item.label === selected);
+    if (choice) trial.sample[choice.key] = choice.value;
+    renderTrial();
+  }
   dialog.showModal();
+  dialog.scrollTop = 0;
+  if (redeem) $("#packCodeInput").focus();
+}
+
+function bindSampleBook(dialog) {
+  const page = $("#packDialogPreview");
+  const move = (part, x, y) => {
+    const paper = part.parentElement;
+    const w = paper.clientWidth, h = paper.clientHeight;
+    const pos = {
+      x: 100 * clamp(x, 0, w - part.offsetWidth) / w,
+      y: 100 * clamp(y, 0, h - part.offsetHeight) / h,
+    };
+    trial.sample.positions[part.dataset.slot] = pos;
+    part.style.left = pos.x + "%";
+    part.style.top = pos.y + "%";
+  };
+  let drag = null;
+  page.addEventListener("pointerdown", event => {
+    const part = event.target.closest("[data-slot]");
+    if (!part || !event.isPrimary || event.button !== 0) return;
+    part.setPointerCapture(event.pointerId);
+    drag = { part, dx: event.clientX - part.offsetLeft, dy: event.clientY - part.offsetTop };
+  });
+  page.addEventListener("pointermove", event => {
+    if (drag?.part.hasPointerCapture(event.pointerId)) move(drag.part, event.clientX - drag.dx, event.clientY - drag.dy);
+  });
+  page.addEventListener("lostpointercapture", () => { drag = null; });
+  page.addEventListener("keydown", event => {
+    const part = event.target.closest("[data-slot]");
+    if (!part || !event.key.startsWith("Arrow")) return;
+    event.preventDefault();
+    const dx = { ArrowLeft: -5, ArrowRight: 5 }[event.key] || 0;
+    const dy = { ArrowUp: -5, ArrowDown: 5 }[event.key] || 0;
+    move(part, part.offsetLeft + dx, part.offsetTop + dy);
+  });
+  $("#sampleReset").addEventListener("click", () => {
+    trial.sample = newSample();
+    renderTrial();
+  });
+  $("#samplePlace input").addEventListener("input", event => {
+    trial.sample.place = event.target.value.trim();
+    showSamplePage();
+  });
+  $("#samplePlace input").addEventListener("keydown", event => {
+    if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); event.target.blur(); }
+  });
+  $("#packDialogBundle").addEventListener("click", () => {
+    if ($("#packRedeemButton").disabled) return;
+    trial.id = "all";
+    dialog.dataset.pack = "all";
+    renderTrial();
+    dialog.scrollTop = 0;
+    $("#sampleTabs [aria-pressed=true]").focus({ preventScroll: true });
+  });
+  dialog.addEventListener("close", () => {
+    if (dialog.open) return;
+    clearTimeout(redeemTimer);
+    trial = null;
+    page.replaceChildren();
+    $("#samplePlace input").value = "";
+    $("#packCodeInput").value = "";
+  });
 }
 
 async function submitPackCode() {
-  const input = document.getElementById("packCodeInput");
-  const button = document.getElementById("packRedeemButton");
-  const message = document.getElementById("packDialogMessage");
+  const input = $("#packCodeInput");
+  const button = $("#packRedeemButton");
+  const message = $("#packDialogMessage");
+  if (button.disabled) return;
   if (!input.value.trim()) {
     message.textContent = "先把兑换码粘贴进来";
     message.dataset.tone = "error";
     input.focus();
     return;
   }
+  const session = trial;
   button.disabled = true;
   message.textContent = "正在核对…";
   message.dataset.tone = "";
   const result = await redeemPackCode(input.value);
-  button.disabled = false;
-  message.textContent = result.ok ? `已解锁「${packInfo(result.pack)?.name || "精选系列"}」，现在就可以用了` : result.message;
+  if (session !== trial) return;
+  button.disabled = result.ok;
   message.dataset.tone = result.ok ? "ok" : "error";
+  message.textContent = result.ok ? `已解锁「${packInfo(result.pack).name}」` : result.message;
   if (result.ok) {
-    notify(`已解锁「${packInfo(result.pack)?.name || "精选系列"}」`);
-    window.setTimeout(() => document.getElementById("packDialog")?.close(), 1100);
+    $("#packDialogBuy").hidden = true;
+    $("#packDialogBundle").hidden = true;
+    redeemTimer = setTimeout(() => {
+      if (session !== trial || !$("#packDialog").open) return;
+      $("#packDialog").close();
+      const card = result.pack === "all" ? $(".pack-album") : $(".pack-card--" + result.pack);
+      card?.scrollIntoView({ block: "nearest" });
+      (card?.querySelector("button") || card)?.focus({ preventScroll: true });
+    }, 800);
   }
 }
 
@@ -6102,6 +6538,7 @@ function closeStickerEditor(save) {
 function bindPackEvents() {
   const packDialog = document.getElementById("packDialog");
   const editDialog = document.getElementById("stickerEditDialog");
+  bindSampleBook(packDialog);
   document.getElementById("packRedeemButton")?.addEventListener("click", submitPackCode);
   document.getElementById("packCodeInput")?.addEventListener("keydown", (event) => {
     if (event.key !== "Enter" || event.isComposing) return;
@@ -6432,6 +6869,8 @@ function exportCurrentDayMarkdown() {
   ];
   if (entry.focus) lines.push(`> 今日重点：${entry.focus}`, "");
   if (entry.text) lines.push(entry.text, "");
+  const plans = [...moduleTexts(entry.week), ...moduleTexts(entry.modules)];
+  if (plans.length) lines.push("## 页面记录", "", ...plans.map((line) => "- " + line), "");
   if (entry.bullets.length) {
     lines.push("## 子弹记录", "");
     entry.bullets.forEach((bullet) => {
@@ -6541,6 +6980,18 @@ function importTemplatePack(file) {
   reader.addEventListener("load", () => {
     try {
       const imported = JSON.parse(String(reader.result));
+      if (/^\d{4}-\d{2}-\d{2}$/.test(imported?.date) && imported.entry?.mode) {
+        if (state.entries[imported.date] && hasMeaningfulContent(state.entries[imported.date], imported.date)) {
+          return notify("这天已有记录，请新建一本手帐再导入日页");
+        }
+        const entry = normalizeState({ version: 1, entries: { [imported.date]: imported.entry } }).entries[imported.date];
+        if (!confirm("导入 " + imported.date + " 的手帐页？不导入健康数据，其他日期不变。")) return;
+        state.entries[imported.date] = entry;
+        state.selectedDate = imported.date;
+        loadEntryIntoForm();
+        persistState();
+        return;
+      }
       const templates = Array.isArray(imported) ? imported : imported.templates;
       if (!Array.isArray(templates)) throw new Error("bad template pack");
       state.customTemplates = state.customTemplates || [];
@@ -6559,7 +7010,7 @@ function importTemplatePack(file) {
 }
 
 async function copyProjectLink() {
-  const url = window.location.href;
+  const url = window.location.origin + window.location.pathname;
   try {
     await navigator.clipboard.writeText(url);
     notify("已复制应用链接");
@@ -6598,17 +7049,34 @@ function importData(file) {
   reader.addEventListener("load", () => {
     try {
       const imported = JSON.parse(String(reader.result));
+      if (/^\d{4}-\d{2}-\d{2}$/.test(imported?.date) && imported.entry?.mode) {
+        if (state.entries[imported.date] && hasMeaningfulContent(state.entries[imported.date], imported.date)) {
+          return notify("这天已有记录，请新建一本手帐再导入日页");
+        }
+        const entry = normalizeState({ version: 1, entries: { [imported.date]: imported.entry } }).entries[imported.date];
+        if (!confirm("导入 " + imported.date + " 的手帐页？不导入健康数据，其他日期不变。")) return;
+        state.entries[imported.date] = entry;
+        state.selectedDate = imported.date;
+        loadEntryIntoForm();
+        persistState();
+        return;
+      }
       if (imported.version !== 1 || !imported.entries || typeof imported.entries !== "object") throw new Error("bad schema");
       const currentCount = Object.keys(state.entries || {}).length;
       const importedCount = Object.keys(imported.entries).length;
       if (currentCount && !confirm(`导入会用备份中的 ${importedCount} 天记录替换本机现有的 ${currentCount} 天记录。建议先导出当前数据。继续导入？`)) return;
+      const previouslyOwned = state.unlockedPacks || [];
       state = normalizeState(imported);
+      markHistory.length = markFuture.length = 0;
+      syncUnlockedPacks(previouslyOwned);
+      renderPackShelf();
+      renderRibbon();
       renderTrash();
       renderBackupStatus();
       selectedStickerId = null;
       applyGlobalSettings();
       loadEntryIntoForm();
-      notify("已从备份恢复");
+      notify("已载入备份，请留意保存状态");
       persistState();
     } catch {
       notify("这个文件不是开页的备份，本机记录没有改动");
@@ -6811,6 +7279,7 @@ let dockReturnFocus = null;
 
 function openMobilePanel(panel) {
   if (!elements.rightDock.classList.contains("is-open")) dockReturnFocus = document.activeElement;
+  if (elements.actionToast?.classList.contains("is-intro")) elements.actionToast.classList.remove("is-visible", "has-action", "is-intro");
   const panelName = { stickers: "素材", templates: "内页", review: "回看", open: "设置与备份" }[panel] || "手帐工具";
   const panelTitle = $("#dockPanelTitle");
   if (panelTitle) panelTitle.textContent = panelName;
@@ -6885,6 +7354,7 @@ function setMobilePage(page) {
     button.setAttribute("aria-pressed", String(button.dataset.mobilePageTarget === page));
   });
   setInkOptionsExpanded(false);
+  if (elements.stickerLayer) renderStickers();
 }
 
 function setInkOptionsExpanded(expanded) {
@@ -7718,9 +8188,7 @@ function bindEvents() {
   elements.saveVersionButton?.addEventListener("click", saveEntryVersion);
   elements.restoreLastVersionButton?.addEventListener("click", openPageHistory);
   elements.savePageVersionButton?.addEventListener("click", saveEntryVersion);
-  elements.privacyButton.addEventListener("click", () => {
-    elements.body.classList.toggle("is-private");
-  });
+  bindJournalExtras();
   elements.focusModeButton.addEventListener("click", () => toggleFocusMode());
   elements.searchInput.addEventListener("input", renderSearch);
   elements.deleteStickerButton.addEventListener("click", deleteSelectedSticker);
@@ -7741,6 +8209,7 @@ function bindEvents() {
     sample.addEventListener("click", () => {
       const spread = elements.journalSpread.getBoundingClientRect();
       addSticker(sample.dataset.sticker, spread.width / 2 - 40, 120);
+      if (window.matchMedia("(max-width: 760px)").matches) closeMobilePanel();
     });
   });
   elements.stickerCategoryTabs?.addEventListener("click", (event) => {
@@ -7772,7 +8241,7 @@ function bindEvents() {
   window.addEventListener("pointerup", endStickerMove);
   window.addEventListener("keydown", (event) => {
     // While the cover is closed, the notebook under it does not take shortcuts.
-    if (preparedBook) return;
+    if (preparedBook || event.target.closest?.("dialog")) return;
     const target = event.target;
     const isEditing = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target?.isContentEditable;
     if ((event.key === "Delete" || event.key === "Backspace") && selectedStickerId && !isEditing) {
@@ -7831,7 +8300,9 @@ function bindEvents() {
   });
 
   document.addEventListener("click", (event) => {
-    const clickedDock = elements.rightDock.contains(event.target);
+    const path = event.composedPath();
+    if (path.includes(document.getElementById("packDialog"))) return;
+    const clickedDock = path.includes(elements.rightDock);
     const clickedTool = Boolean(event.target.closest("[data-open-mobile-panel]"));
     const clickedViewNav = Boolean(event.target.closest("[data-view-target]"));
     if (!clickedDock && !clickedTool && !clickedViewNav) closeMobilePanel();
@@ -7986,6 +8457,7 @@ function bindWorkspaceShell() {
     if (!event.target.closest(".editor-more")) $(".editor-more").open = false;
   });
   document.addEventListener("keydown", (event) => {
+    if (event.target.closest?.("dialog")) return;
     if (event.key === "Tab" && elements.rightDock.classList.contains("is-open")) {
       const focusable = Array.from(elements.rightDock.querySelectorAll("button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea, summary, a[href]")).filter((node) => node.getClientRects().length);
       const first = focusable[0];
@@ -8164,7 +8636,7 @@ const SUPPORT_NUDGE_KEY = "openpages.support.nudged";
 const SUPPORT_NUDGE_DAYS = 7;
 
 function suggestSupportOnce() {
-  if (!SUPPORT_URL || sampleIntroPending) return;
+  if (!SUPPORT_URL || sampleIntroPending || state.unlockedPacks?.length) return;
   try {
     if (localStorage.getItem(SUPPORT_NUDGE_KEY)) return;
   } catch {
@@ -8174,13 +8646,13 @@ function suggestSupportOnce() {
   if (writtenDays < SUPPORT_NUDGE_DAYS) return;
   window.setTimeout(() => {
     // Someone already writing is not interrupted; the note waits for another opening.
-    if (document.activeElement === elements.journalEditor) return;
+    if (document.activeElement === elements.journalEditor || elements.rightDock.classList.contains("is-open") || $("dialog[open]") || state.unlockedPacks?.length) return;
     try {
       localStorage.setItem(SUPPORT_NUDGE_KEY, todayKey());
     } catch {
       return;
     }
-    notify(`开页陪你写了 ${writtenDays} 天。喜欢的话，可以请作者喝杯咖啡`, {
+    notify(`开页陪你写了 ${writtenDays} 天。喜欢的话，可以在爱发电按月支持作者`, {
       label: "支持开页",
       run: () => window.open(SUPPORT_URL, "_blank", "noopener"),
     });
@@ -8191,12 +8663,16 @@ function suggestSupportOnce() {
 function introduceSamplePage() {
   if (!sampleIntroPending) return;
   sampleIntroPending = false;
-  window.setTimeout(() => notify("第一次来？昨天那页是一份示范，看看都能做什么", { label: "去看看", run: openSamplePage }), 500);
+  window.setTimeout(() => {
+    if (elements.rightDock.classList.contains("is-open") || $("dialog[open]")) return;
+    notify("第一次来？昨天那页是一份示范，看看都能做什么", { label: "去看看", run: openSamplePage });
+    elements.actionToast.classList.add("is-intro");
+  }, 500);
 }
 
 async function startApp() {
   await hydrateStoredMedia();
-  seedSamplePageIfFirstRun();
+  if (!bookId) seedSamplePageIfFirstRun();
   applyGlobalSettings();
   setSaveState(state.lastSavedAt ? "saved" : "ready");
   bindInstallPrompt();

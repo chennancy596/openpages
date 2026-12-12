@@ -14567,11 +14567,6 @@ body.editor-shell .sticker-category-tabs [data-sticker-filter="packs"].is-active
   .pack-card.is-owned .pack-sample:hover { transform: translateY(-1px); }
 }
 .pack-sample:focus-visible, .ribbon-option:focus-visible { outline: 2px solid #6f8f7d; outline-offset: 1px; }
-.pack-lock {
-  position: absolute; right: 4px; top: 4px; display: grid; place-items: center; width: 16px; height: 16px;
-  border-radius: 50%; background: rgba(43, 38, 30, 0.58);
-}
-.pack-lock svg { width: 9px; height: 9px; fill: none; stroke: #fff; stroke-width: 1.3; stroke-linejoin: round; }
 .pack-card__unlock {
   justify-self: stretch; height: 34px; margin-top: 2px; border: 0; border-radius: 6px;
   background: #2f4a40; color: #f6f1e4; font: 500 13px var(--font-ui); letter-spacing: 0.04em;
@@ -14588,7 +14583,7 @@ body.editor-shell .sticker-category-tabs [data-sticker-filter="packs"].is-active
 .ribbon-option img { display: block; max-height: 48px; width: auto; }
 .ribbon-option[aria-pressed="true"] { border-color: #6f8f7d; background: #fff; box-shadow: 0 0 0 1px #6f8f7d inset; }
 .ribbon-option__none { width: 18px; height: 40px; margin-top: 2px; border: 1px dashed #c9c3b4; border-radius: 3px; background: linear-gradient(135deg, transparent 47%, #c9c3b4 48% 52%, transparent 53%); }
-.ribbon-option .pack-lock { right: 2px; top: 2px; }
+.ribbon-option.is-preview { border-style: dashed; border-color: #d9d0bd; }
 
 /* Painted stickers on the page: the drawing is the sticker, with no card or padding of its own. */
 body.editor-shell .placed-sticker.pack-sticker {
@@ -14639,15 +14634,6 @@ body.is-ink-focus .journal-spread > .ribbon-marker { opacity: 0.35; }
 .pack-dialog__eyebrow { margin: 0; font: 600 11px/1 var(--font-ui); letter-spacing: 0.16em; color: #8a7a62; }
 .pack-dialog h2 { margin: -4px 0 0; font: 400 21px/1.4 var(--font-display, "Songti SC", serif); letter-spacing: 0.04em; }
 .pack-dialog__blurb { margin: -4px 0 0; font: 13px/1.7 var(--font-ui); color: #5f625b; }
-.pack-dialog__preview {
-  display: flex; align-items: center; justify-content: center; gap: 14px; min-height: 104px; padding: 14px 10px;
-  border-radius: 8px; background: #f3efe4 radial-gradient(circle, #d8d2c2 0.8px, transparent 1.2px) 0 0 / 12px 12px;
-  overflow: hidden;
-}
-.pack-dialog__preview img { flex: 0 1 auto; min-width: 0; max-width: 46%; max-height: 92px; width: auto; height: auto; }
-.pack-dialog[data-pack="washi"] .pack-dialog__preview { flex-direction: column; gap: 6px; }
-.pack-dialog[data-pack="washi"] .pack-dialog__preview img { max-width: 92%; max-height: 22px; mix-blend-mode: multiply; }
-.pack-dialog[data-pack="ribbon"] .pack-dialog__preview img { max-height: 100px; }
 .pack-dialog__buy {
   display: grid; place-items: center; height: 42px; border-radius: 8px; background: #2f4a40; color: #f8f3e6;
   font: 500 14px var(--font-ui); letter-spacing: 0.04em; text-decoration: none;
@@ -14656,8 +14642,9 @@ body.is-ink-focus .journal-spread > .ribbon-marker { opacity: 0.35; }
 @media (hover: hover) { .pack-dialog__buy:hover { background: #355648; } }
 .pack-dialog__bundle { margin: -4px 0 0; text-align: center; font: 12px/1.5 var(--font-ui); color: #8a7a62; }
 .pack-dialog__bundle[hidden] { display: none; }
-.pack-dialog__redeem { display: grid; gap: 6px; padding-top: 14px; border-top: 1px solid #e7e2d5; }
-.pack-dialog__redeem label { font: 500 12px/1.4 var(--font-ui); color: #4c4f48; }
+.pack-dialog__redeem { padding-top: 7px; border-top: 1px solid #e7e2d5; }
+.pack-dialog__redeem summary { cursor: pointer; text-align: center; color: #435d50; padding: 6px; font: 500 13px/1.5 var(--font-ui); }
+.pack-dialog__redeem[open] > :not(summary) { margin-top: 7px; }
 .pack-dialog__row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
 .pack-dialog input {
   min-width: 0; height: 40px; padding: 0 12px; border: 1px solid #d9d3c4; border-radius: 8px; background: #fff;
@@ -14694,8 +14681,8 @@ body.is-ink-focus .journal-spread > .ribbon-marker { opacity: 0.35; }
   .sticker-editor__fields { grid-template-columns: minmax(0, 1fr); }
   .pack-card--ticket .pack-card__items, .pack-card--flora .pack-card__items { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-.pack-sample img.is-painting, .pack-dialog__preview img.is-painting { opacity: 0; }
-.pack-sample img, .pack-dialog__preview img { transition: opacity 0.24s ease; }
+.pack-sample img.is-painting, .sample-paper img.is-painting, #sampleChoices img.is-painting { opacity: 0; }
+.pack-sample img { transition: opacity 0.24s ease; }
 
 /* ==== One voice, full screen, light touch ====
    Benchmarked on mature App Store apps: one typeface for writing everywhere; on a phone the page is
@@ -15595,3 +15582,135 @@ body.editor-shell:not([data-tool=type]) .journal-spread .paper-page :is(textarea
   body.editor-shell[data-book=open] .document-chrome .topbar { flex-wrap: nowrap !important; gap: 2px !important; }
   body.editor-shell[data-book=open] .document-chrome .topbar > .date-nav { flex: 1 1 auto !important; min-width: 0 !important; gap: 0 !important; }
 }
+
+/* ==== From the UI/UX Pro Max audit ====
+   Checked against its rules (touch targets, text size, pointer affordance, restraint in motion). */
+
+/* Confine the touch area to the button column so it cannot cover a neighbour. */
+@media (pointer: coarse) {
+  body.editor-shell :is(.seg-host > button, .insert-tools > button, #prevDayButton, #nextDayButton, #sidebarToggle) {
+    position: relative;
+  }
+  body.editor-shell :is(.seg-host > button, .insert-tools > button, #prevDayButton, #nextDayButton, #sidebarToggle)::before {
+    content: ""; position: absolute; inset: -3px 0;
+  }
+  body.editor-shell #tagInput { min-width: 88px; min-height: 44px; }
+  body.editor-shell .document-footer :is(#prevSpreadButton, #nextSpreadButton, #addSpreadButton, #bookmarkPageButton) { min-width: 44px !important; min-height: 44px !important; }
+}
+
+/* Text: nothing a person must read is under 12px (the tracked capitals of eyebrows stay at 11). */
+body.editor-shell #spreadPosition, body.editor-shell #spreadScopeLabel { font-size: 12px !important; }
+body.editor-shell .prompt-row > button, body.editor-shell .daily-prompt__actions > button { font-size: 12px !important; }
+
+/* Pointer: with a mouse, whatever can be clicked shows the hand; what cannot does not. */
+@media (hover: hover) and (pointer: fine) {
+  body.editor-shell :is(button, summary, a[href], [role="button"], label[for], .sticker-sample, .pack-sample, .ribbon-option, .tool-swatch, .closed-cover):not(:disabled) { cursor: pointer; }
+  body.editor-shell :is(button, [role="button"]):disabled { cursor: default; }
+}
+body.editor-shell .mini-weekdays span { font-size: 12px !important; color: #66706a !important; }
+body.editor-shell #sidebarSupportLink small { font-size: 12px !important; color: #8c4a40 !important; }
+body.editor-shell :is(.linked-plans, .page-history) > summary { padding-block: 6px; }
+
+/* A loose sample leaf, shared by the shelf and the interactive stationery book. */
+#packShelf .pack-album {
+  display: block; width: 100%; min-width: 0; height: auto; padding: 0;
+  background: #f9f6ee; border: 1px solid #dcd5c5; border-radius: 6px;
+  color: #415c4d; overflow: hidden; text-align: center;
+}
+.pack-album > span { display: block; padding: 11px 4px; font: 500 13px/1.5 var(--font-ui); }
+#packShelf .pack-card__unlock {
+  color: #3d614f; background: transparent; border: 1px solid #cbd4c7; height: 38px;
+}
+#packShelf .pack-card__unlock:hover, #packShelf .pack-album:hover > span { background: #edf1e8; }
+.sample-paper {
+  position: relative; isolation: isolate; container-type: inline-size; aspect-ratio: 1.43;
+  width: 100%; overflow: hidden; color: #3d453c; text-align: left; user-select: none; -webkit-user-select: none;
+  background: linear-gradient(90deg, #a58b6024, transparent 6%),
+    radial-gradient(#8a765143 .7px, transparent .95px) 0 0/13px 13px,
+    url("./assets/paper-fiber.png") center/240px, #faf6eb;
+  background-blend-mode: multiply;
+  box-shadow: inset 0 0 12px #705f3812, 0 2px 5px #56402612;
+}
+.sample-paper > div { position: absolute; margin: 0; padding: 0; }
+.sample-paper img { display: block; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.sample-paper .sample-heading {
+  left: 14%; top: 10%; font: 600 6.1cqw/1.3 "Songti SC",STSong,serif; letter-spacing: .12em;
+}
+.sample-line {
+  top: 26%; left: 14%; font: 4.5cqw/1.65 "Kaiti SC",STKaiti,serif; color: #565542;
+}
+.sample-date { bottom: 4%; left: 14%; font: 3cqw/1.4 Georgia,serif; letter-spacing: .13em; color: #82634d; }
+.sample-rings { left: 0; top: 0; width: 7%; height: 100%; }
+.sample-ribbon { left: 5%; top: -1px; width: 7.2%; }
+.sample-postmark { top: 5%; left: 68%; width: 31%; transform: rotate(9deg); opacity: .75; }
+.sample-ticket { top: 54%; left: 15%; width: 49%; height: 36%; transform: rotate(-5deg); filter: drop-shadow(1px 2px 2px #37231329); }
+.sample-washi { top: 53%; left: 21%; width: 32%; transform: rotate(3deg); mix-blend-mode: multiply; z-index: 2; }
+.sample-flora { top: 35%; left: 65%; width: 31%; height: 61%; transform: rotate(9deg); }
+.sample-paper.is-postmark .sample-postmark { left: 18%; top: 55%; width: 43%; }
+#packDialog .sample-paper [data-slot] { cursor: grab; touch-action: none; }
+#packDialog .sample-paper [data-slot]:active { z-index: 4; cursor: grabbing; }
+.sample-paper [data-slot]:focus-visible { outline: 1px dashed #53664e; }
+#packDialog { width: min(450px, calc(100vw - 24px)); overscroll-behavior: contain; }
+#packDialog .pack-dialog__body { padding: 21px 22px 17px; grid-template-columns: minmax(0,1fr); gap: 13px; }
+#packDialog h2 { margin: 0 32px 0 0; font-size: 20px; }
+#packDialog .pack-dialog__close { width: 40px; height: 40px; top: 11px; right: 10px; }
+#packDialog [hidden] { display: none !important; }
+#sampleBook { display: grid; gap: 8px; grid-template-columns: minmax(0,1fr); }
+#packDialogPreview .sample-paper { border-radius: 3px; border: 1px solid #e1d9c7; }
+.sample-hint, #samplePlace { display: flex; align-items: center; justify-content: space-between; gap: 8px; font: 12px/1.5 var(--font-ui); color: #676c5b; }
+#sampleReset, #packDialogBundle { border: 0; background: transparent; color: #385c4c; font: 500 13px/1.5 var(--font-ui); padding: 4px; }
+#sampleReset:hover, #packDialogBundle:hover { text-decoration: underline; }
+#sampleTabs { display: grid; grid-template-columns: repeat(4, 1fr); border-bottom: 1px solid #ddd6c8; }
+#sampleTabs button {
+  color: #69685e; font: 14px var(--font-ui); background: transparent; padding: 6px 1px 9px; border: none;
+  border-bottom: 2px solid transparent; border-radius: 0;
+}
+#sampleTabs [aria-pressed=true] { color: #305846; font-weight: 600; border-color: #456452; }
+#sampleChoices { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); gap: 5px; padding: 2px 0; }
+#sampleChoices[data-category="washi"] { grid-template-columns: repeat(4,minmax(0,1fr)); }
+#sampleChoices[data-category="ribbon"] { grid-template-columns: repeat(7,minmax(0,1fr)); }
+#sampleChoices button {
+  min-width: 0; padding: 4px; background: #fffdf8; border-radius: 5px; border: 1px solid #e9e5da;
+  height: 50px; display: grid; place-items: center; overflow: hidden;
+}
+#sampleChoices img { display: block; height: 40px; width: 100%; object-fit: contain; }
+#sampleChoices[data-category="washi"] button { height: 38px; }
+#sampleChoices[data-category="washi"] img { height: 28px; }
+#sampleChoices button[aria-pressed=true] { border-color: #6f8a72; background: #eef1e7; }
+#samplePlace input { flex: 1; height: 36px; font-size: 16px; }
+#packDialogBlurb { color: #72583d; text-align: center; font-size: 13px; margin: 4px 0 0; }
+#packDialog[data-pack=redeem] .pack-dialog__redeem summary { display: none; }
+#packDialog .pack-dialog__message:empty { display: none; }
+#packDialog .pack-dialog__note { font-size: 12px; color: #6e7067; }
+#packCodeInput { font-size: 16px; }
+#packDialog[data-pack=redeem] .pack-dialog__redeem { border: 0; padding-top: 0; }
+
+@media (max-width: 420px), (max-height: 720px) {
+  #packDialog .pack-dialog__body { padding: 16px; gap: 10px; }
+  #sampleBook { gap: 6px; }
+  #packDialog .pack-dialog__close { top: 8px; right: 6px; }
+}
+
+/* A native modal keeps keyboard focus and assistive navigation inside the curtain. */
+#privacyShade, #privacyShade::backdrop { background:#324939; color:#f8f2df; border:0; }
+#privacyShade button { color:inherit; padding:24px; background:transparent; border:0; font:20px "Songti SC",serif; }
+.notepaper, #cutoutTools { color:#33493e; background:#fbf8ef; border:1px solid #ddd6c6; border-radius:14px; box-shadow:0 12px 42px #30291322; }
+.notepaper { width:min(390px,92vw); max-height:89dvh; padding:20px; margin:auto; overflow:auto; }
+.notepaper::backdrop { background:#19241c66; }
+.notepaper h2 { font:24px "Songti SC",serif; margin:0; }
+.notepaper p { font-size:14px; line-height:1.6; }
+.notepaper form, .cutoutActions { display:flex; gap:8px; margin:10px 0; }
+.notepaper input { min-width:0; flex:1; border:1px solid #ddd6c6; padding:8px; }
+.notepaper button, .notepaper a, #cutoutTools button { padding:8px 13px; border:none; border-radius:8px; color:inherit; background:#eeece2; font-size:15px; min-height:44px; cursor:pointer; }
+#bookChoices button { width:100%; margin:3px 0; overflow-wrap:anywhere; }
+#bookChoices button:disabled, #saveCard, #cutoutTools button:last-child { color:white; background:#415e50; }
+#shareCanvas { display:block; width:100%; max-height:51dvh; object-fit:contain; }
+#shareDialog form { justify-content:space-between; }
+#cutoutTools:not([hidden]) { display:flex; gap:2px; position:fixed; z-index:120; bottom:calc(84px + env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%); padding:5px; white-space:nowrap; }
+#cutoutTools button { min-width:42px; padding:8px; }
+body.has-dock-open #cutoutTools, body:not([data-book="open"]) #cutoutTools { display:none; }
+.placed-sticker.photo-cutout { width:160px; height:186px; padding:7px 7px 18px; border:0; background:#fffdf7; box-shadow:0 4px 9px #402f2126; transform:rotate(var(--rotate)); }
+.photo-cutout img { width:100%; height:100%; min-height:0; object-fit:cover; pointer-events:none; }
+.cutoutActions > * { flex:1; justify-content:center; }
+body.editor-shell:has(#cutoutTools:not([hidden])) .action-toast { bottom:calc(150px + env(safe-area-inset-bottom)) !important; }
+#returnToNotebook span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }

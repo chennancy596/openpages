@@ -161,3 +161,47 @@ test("a tap during a page turn settles it with its final content instead of bein
   assert.equal(result, "true,目标页,false,true,true");
   assert.equal(run("lastRushAt = -Infinity; isRushing()"), false);
 });
+
+test("handwriting alone, titles, mood and checked habits protect pages from reuse", () => {
+  const run = app();
+  for (const fields of ['marks:{left:[{p:[[0,0]]}],right:[]}', 'marks:{right:[{}]}',
+    'title:"游记"', 'mood:"happy"', 'habits:{move:true}']) {
+    assert.equal(run('hasUserContent({...createEntry("2026-12-12"),' + fields + '})'), true);
+  }
+});
+
+test("month notes are searchable and an empty nested calendar stays empty", () => {
+  const run = app();
+  assert.equal(run('hasModuleContent({modules:{calendar:{days:{}}}})'), false);
+  assert.match(run('searchablePageText({...createEntry("2026-12-01"),modules:{calendar:{days:{"2026-12-12":"车票"}}}},"2026-12-01")'), /2026-12-12 车票/);
+});
+
+test("mark undo and redo stay with the same page group on the same date", () => {
+  const run = app();
+  assert.equal(run(`
+    const entry = currentEntry();
+    const first = pageHistoryKey();
+    setMarksFor(entry, "left", [{p:[[0,0]]}]);
+    entry.pageGroups.push({...capturePageGroup(entry), id:"other"});
+    entry.activePageGroup = 1;
+    const other = pageHistoryKey();
+    const isolated = lastPageStep(markHistory) === -1;
+    markFuture.push({key:first},{key:other});
+    forgetPageSteps(markFuture);
+    isolated && markFuture.length === 1 && markFuture[0].key === first;
+  `), true);
+});
+
+test("a large mark on either side survives media storage and version snapshots", () => {
+  const run = app();
+  assert.equal(run(`
+    mediaStoreAvailable = true;
+    const page = createEntry("2026-12-12");
+    page.marks.right = [{p:Array(900).fill([0.2,0.3])}];
+    const snapshot = versionData(page);
+    const data = serializeStateForStorage(snapshot);
+    const restored = JSON.parse(data.json);
+    replaceMediaRefs(restored, data.pending, new Set());
+    data.pending.size === 1 && restored.marks.right[0].p.length === 900;
+  `), true);
+});

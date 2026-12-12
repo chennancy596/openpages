@@ -1,4 +1,4 @@
-const CACHE_NAME = "openpages-v164-apple";
+const CACHE_NAME = "openpages-v167-journal";
 const ASSETS = [
   "./",
   "./index.html",
@@ -65,6 +65,23 @@ async function cacheFirst(request) {
   }
 }
 
+// Retry a missed code against the current file. Never report a stale offline copy as fresh.
+async function refreshPackCodes(request) {
+  const response = await fetch(request, { cache: "no-store" });
+  if (response.ok) {
+    const data = await response.clone().json();
+    if (["washi", "ribbon", "ticket", "flora", "all"].every(id => Array.isArray(data?.packs?.[id]))) {
+      try {
+        const cache = await caches.open(CACHE_NAME);
+        await cache.put(request, response.clone());
+      } catch {
+        // The current redemption can proceed even with no space for a cache update.
+      }
+    }
+  }
+  return response;
+}
+
 self.addEventListener("install", (event) => {
   self.skipWaiting();
   event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS)));
@@ -81,5 +98,9 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
+  if (event.request.cache === "no-store" && new URL(event.request.url).pathname.endsWith("/assets/pack-codes.json")) {
+    event.respondWith(refreshPackCodes(event.request).catch(() => Response.error()));
+    return;
+  }
   event.respondWith(isCoreRequest(event.request) ? networkFirst(event.request) : cacheFirst(event.request));
 });
