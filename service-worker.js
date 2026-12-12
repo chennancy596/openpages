@@ -1,4 +1,4 @@
-const CACHE_NAME = "openpages-v167-journal";
+const CACHE_NAME = "openpages-v168-collage";
 const ASSETS = [
   "./",
   "./index.html",

@@ -1919,9 +1919,9 @@ body.has-dock-open {
   overflow: auto;
   padding: 3px 3px 8px;
 }
+.sticker-sample { position: relative; }
 .sticker-sample,
 .placed-sticker {
-  position: relative;
   overflow: visible;
   border-color: rgba(87, 63, 48, 0.22) !important;
   color: #3a322c !important;
@@ -2741,6 +2741,8 @@ label.file-button {
   cursor: pointer;
   touch-action: manipulation;
 }
+/* Stickers use the spread as their only origin, independent of other items. */
+.sticker-layer > .placed-sticker { position: absolute; touch-action: none; }
 button,
 input,
 select,
