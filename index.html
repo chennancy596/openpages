@@ -17,7 +17,7 @@
     <link rel="icon" href="./assets/openpages-mark.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="./assets/apple-touch-icon.png" />
     <link rel="manifest" href="./manifest.webmanifest" />
-    <link rel="stylesheet" href="./app.css?v=20261212-collage" />
+    <link rel="stylesheet" href="./app.css?v=20261213-ticket" />
   </head>
   <body class="editor-shell" data-input-mode="write" data-view="today" data-page="dot" data-theme="daylight" data-book="closed">
     <svg class="icon-sprite" aria-hidden="true">
@@ -137,6 +137,7 @@
           <button type="button" id="shadeMobile"><svg><use href="#icon-lock"></use></svg><span>隐私帘</span></button>
           <button type="button" class="is-current" id="returnToNotebook"><svg><use href="#icon-book"></use></svg><span>我的手帐</span></button>
           <button type="button" data-open-mobile-panel="review"><svg><use href="#icon-search"></use></svg><span>全部记录</span></button>
+          <a href="./assets/weekend/" class="journey-shortcut" target="_blank" rel="noopener"><svg aria-hidden="true"><use href="#icon-print"></use></svg>旅行纪念票</a>
         </nav>
         <details class="date-browser">
           <summary><svg aria-hidden="true"><use href="#icon-calendar"></use></svg><span>按日期查找</span></summary>
@@ -646,6 +647,10 @@
           </div>
           <div class="cutoutActions"><label class="wide-button file-button">贴一张照片<input id="cutoutFile" type="file" accept="image/*"></label>
             <button type="button" class="wide-button" id="exportDayButton">生成分享卡</button></div>
+          <a class="trip-bookmark" href="./assets/weekend/" target="_blank" rel="noopener">
+            <img src="./assets/weekend/journey.svg" alt="" width="75" height="38">
+            <span>做一张旅行纪念票<small>填三站，存成图片贴进手帐</small></span><span aria-hidden="true">↗</span>
+          </a>
           <div class="sticker-category-tabs" id="stickerCategoryTabs" aria-label="贴纸分类">
             <button type="button" data-sticker-filter="all" class="is-active" aria-pressed="true">全部</button>
             <button type="button" data-sticker-filter="washi" aria-pressed="false">胶带</button>
@@ -1170,7 +1175,7 @@
 
     <script src="./generated/runtime-bridge-v2.js?v=20260715-studio23-final" defer></script>
     <script src="./packs.js?v=20261212-journal3" defer></script>
-    <script src="./app.js?v=20261212-journal3" defer></script>
+    <script src="./app.js?v=20261213-ticket" defer></script>
     <dialog id="privacyShade"><form method="dialog"><button>开页 · 轻点揭开隐私帘</button></form></dialog>
     <dialog class="notepaper" id="bookDialog">
       <h2>我的书架</h2><p id="bookHint">每本分开保存，备份时只导出当前这一本。</p>
@@ -1180,8 +1185,9 @@
     </dialog>
     <dialog class="notepaper" id="shareDialog">
       <h2>分享卡预览</h2><p>摘录标题、首张照片和部分文字，纯手写页摘录一侧笔迹。只会保存下方图片，请先检查隐私。</p>
+      <p id="cardCopyStatus" role="status" hidden></p>
       <canvas id="shareCanvas" width="1080" height="1440"></canvas>
-      <form method="dialog"><button>返回</button><a id="saveCard">保存图片</a></form>
+      <form method="dialog"><button>返回</button><button type="button" id="cardSiteLink" title="只复制开页网址，不含日记内容">复制开页网址</button><a id="saveCard">保存图片</a></form>
     </dialog>
     <div id="cutoutTools" hidden role="group" aria-label="调整贴纸">
       <button data-op="-0.15" aria-label="缩小">−</button><button data-op="0.15" aria-label="放大">＋</button>

@@ -2451,6 +2451,7 @@ async function exportCurrentDay() {
   }
   $("#saveCard").href = canvas.toDataURL("image/png");
   $("#saveCard").download = "OpenPages-" + key + ".png";
+  $("#cardCopyStatus").hidden = true;
   if (!$("#shareDialog").open) $("#shareDialog").showModal();
 }
 
@@ -7009,20 +7010,37 @@ function importTemplatePack(file) {
   reader.readAsText(file);
 }
 
-async function copyProjectLink() {
-  const url = window.location.origin + window.location.pathname;
+async function copyProjectLink(event) {
+  // Never include the notebook ID, query or fragment when sharing the app.
+  const url = /^https?:$/.test(window.location.protocol) && !/^(localhost|127\.0\.0\.1)$/.test(window.location.hostname)
+    ? window.location.origin + window.location.pathname
+    : "https://chennancy596.github.io/openpages/";
+  const card = event?.currentTarget?.id === "cardSiteLink";
+  let copied = false;
   try {
     await navigator.clipboard.writeText(url);
-    notify("已复制应用链接");
+    copied = true;
   } catch {
     const input = document.createElement("input");
     input.value = url;
-    document.body.append(input);
-    input.select();
-    document.execCommand("copy");
-    input.remove();
-    notify("已复制应用链接");
+    input.readOnly = true;
+    input.style.position = "fixed";
+    input.style.opacity = "0";
+    (card ? $("#shareDialog") : document.body).append(input);
+    try {
+      input.select();
+      copied = document.execCommand("copy");
+    } catch {
+      // The address will be shown for manual copying.
+    } finally {
+      input.remove();
+    }
   }
+  const message = copied ? "已复制开页网址，不含日记内容" : "请手动复制 " + url;
+  if (!card) return notify(message);
+  const status = $("#cardCopyStatus");
+  status.textContent = message;
+  status.hidden = false;
 }
 
 async function installApp() {
@@ -8176,6 +8194,7 @@ function bindEvents() {
   });
   elements.installAppButton.addEventListener("click", installApp);
   elements.copyShareLinkButton.addEventListener("click", copyProjectLink);
+  $("#cardSiteLink").addEventListener("click", copyProjectLink);
   elements.healthInput.addEventListener("change", () => {
     const file = elements.healthInput.files[0];
     elements.healthInput.value = "";

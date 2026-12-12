@@ -15716,3 +15716,15 @@ body.has-dock-open #cutoutTools, body:not([data-book="open"]) #cutoutTools { dis
 .cutoutActions > * { flex:1; justify-content:center; }
 body.editor-shell:has(#cutoutTools:not([hidden])) .action-toast { bottom:calc(150px + env(safe-area-inset-bottom)) !important; }
 #returnToNotebook span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+/* Small stationery entry points. Keep the writing surface empty. */
+body.editor-shell .library-nav .journey-shortcut { display:flex; align-items:center; gap:10px; min-height:38px; padding:0 12px; font:500 13px/1.4 var(--font-ui); color:#4b6457; border-radius:6px; text-decoration:none; }
+body.editor-shell .library-nav .journey-shortcut:hover { background:var(--shell-active); }
+body.editor-shell .trip-bookmark { display:flex; gap:11px; align-items:center; min-height:54px; margin:10px 0; padding:7px 11px; background:#f7f5eb; border:1px solid #dedecf; border-radius:8px; text-decoration:none; color:#294d40; font:500 14px/1.45 var(--font-ui); text-align:left; }
+.trip-bookmark img { object-fit:cover; border-radius:2px; }
+.trip-bookmark small { display:block; font:400 12px/1.4 var(--font-ui); color:#626f62; }
+.trip-bookmark span:last-child { margin-left:auto; }
+#shareDialog form { flex-wrap:wrap; align-items:center; }
+#shareDialog #cardCopyStatus { color:#315c48; overflow-wrap:anywhere; user-select:text; }
+#shareDialog :is(button,#saveCard) { font-size:14px; padding:8px 10px; }
+@media(max-width:385px){#shareDialog form{gap:4px}#shareDialog :is(button,#saveCard){padding:7px 6px;font-size:13px}}
