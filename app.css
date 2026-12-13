@@ -325,6 +325,8 @@ textarea {
   margin: 10px 0 14px;
 }
 .editor-columns > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
   min-height: 72px;
   border: 1px dashed rgba(117, 102, 84, 0.34);
   border-radius: var(--radius);
@@ -1216,7 +1218,8 @@ button:focus-visible {
   #inkCanvas {
     height: 150px;
   }
-  .editor-columns,
+  .editor-columns { gap: 8px; }
+  .editor-columns > * { padding: 8px; }
   .pen-options {
     grid-template-columns: 1fr;
   }
@@ -10431,15 +10434,15 @@ details[open] > summary .summary-action {
   grid-row: 1 / 3;
   align-self: center;
 }
-.right-dock[data-mobile-panel="review"] {
-  display: block !important;
-  width: min(460px, calc(100vw - 32px)) !important;
-  background: var(--chrome-live, #fafbf9) !important;
-  background-image: none !important;
-}
+.right-dock[data-mobile-panel="review"] { --shell-surface: #fcfbf7; }
 .right-dock [data-panel="review"] {
-  color: var(--ink, #343d38);
-  font-family: var(--font-sans, sans-serif);
+  --review-ink: #283830;
+  --review-green: #315846;
+  --review-soft: #5c685f;
+  --review-line: #e2e4dc;
+  color: var(--review-ink);
+  font-family: var(--font-ui);
+  min-width: 0;
   letter-spacing: 0;
 }
 [data-panel="review"] > .section-title {
@@ -10457,10 +10460,10 @@ details[open] > summary .summary-action {
   display: grid;
   grid-template-columns: 1fr 1fr;
   padding: 3px;
-  margin-bottom: 18px;
+  margin-bottom: 12px;
   gap: 3px;
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  border-radius: 11px;
+  background: #edeee8;
 }
 .review-tabs button {
   display: flex;
@@ -10469,22 +10472,42 @@ details[open] > summary .summary-action {
   gap: 6px;
   min-height: 38px;
   border: 0;
-  border-radius: 4px;
+  border-radius: 8px;
   box-shadow: none;
   background: transparent;
-  color: var(--muted);
-  font-size: 13px;
+  color: var(--review-soft);
+  font: 500 14px/1.4 var(--font-ui);
 }
 .review-tabs button[aria-pressed="true"] {
-  background: var(--paper, #fff);
-  color: var(--ink);
-  box-shadow: 0 1px 3px #0000000d;
+  background: #fcfbf7;
+  color: var(--review-green);
+  box-shadow: 0 1px 3px #243a3017;
+  font-weight: 600;
+}
+.review-search {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px;
+}
+.review-search svg { width: 17px; height: 17px; flex: none; color: var(--review-green); }
+#reviewFilterToggle {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  min-height: 44px; padding: 0 9px; color: var(--review-green); background: transparent;
+  border: 0; border-radius: 10px; box-shadow: none; font: 500 14px/1.4 var(--font-ui);
+}
+#reviewFilterToggle[aria-expanded=true] { background: #e8efe8; }
+@media (hover: hover) { #reviewFilterToggle:hover { background: #e8efe8; } }
+#reviewFilterToggle.has-filters { background: var(--review-green); color: #fff; }
+#reviewFilterToggle.has-filters svg { color: inherit; }
+#reviewDateLabel {
+  margin: 12px 0 0; color: var(--review-green); overflow-wrap: anywhere; font: 500 13px/1.5 var(--font-ui);
 }
 [data-panel="review"] .search-field {
-  margin: 0 0 16px;
+  margin: 0;
   gap: 9px;
-  background: transparent !important;
+  min-width: 0; min-height: 44px; padding-inline: 12px;
+  border: 1px solid #dce1d9; border-radius: 11px; background: #f5f6f0 !important;
 }
+[data-panel="review"] .search-field:focus-within { border-color: var(--review-green); }
+[data-panel="review"] #searchInput::placeholder { color: var(--review-soft); opacity: 1; }
 [data-panel="review"] .search-field input {
   min-width: 0;
   width: 100%;
@@ -10500,57 +10523,48 @@ details[open] > summary .summary-action {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
+  padding-block: 14px 6px;
 }
+.review-filters[hidden], #reviewDateLabel[hidden] { display: none !important; }
 .review-filters label {
   display: grid;
   min-width: 0;
   gap: 6px;
 }
 .review-filters label > span {
-  font-size: 11px;
-  color: var(--muted);
+  font-size: 12px;
+  color: var(--review-soft);
 }
-.review-filters select,
-.review-filters input {
+#reviewFilters :is(select, input) {
   min-width: 0;
   width: 100%;
   max-width: 100%;
-  min-height: 38px;
+  min-height: 44px;
   padding: 6px 8px;
-  border: 1px solid color-mix(in srgb, var(--ink) 16%, transparent);
-  border-radius: 4px;
-  background: transparent;
-  color: var(--ink);
-  font-size: 13px;
+  border: 1px solid var(--review-line) !important;
+  border-radius: 8px !important;
+  background: #f5f6f0 !important;
+  color: var(--review-ink);
+  font-size: 14px !important;
   box-sizing: border-box;
 }
-.review-date-range {
-  border-bottom: 1px solid var(--line);
-  padding-bottom: 12px;
-  margin-top: 12px;
-}
-.review-date-range summary {
-  font-size: 12px;
-  min-height: 32px;
-  padding-block: 8px;
-  cursor: pointer;
-}
-.review-date-range summary small {
-  color: var(--muted);
-  margin-left: 8px;
-  overflow-wrap: anywhere;
+#reviewFilters :is(select, input):focus { outline: 2px solid var(--review-green); outline-offset: 1px; }
+@media (pointer: coarse) { #reviewFilters :is(select, input) { font-size: 16px !important; } }
+@media (max-width: 374px) {
+  #reviewFilters label:has(input[type=date]) { grid-column: 1 / -1; }
+  #reviewFilterToggle { padding-inline: 5px; }
 }
 .review-result-heading {
   display: flex;
   align-items: center;
   gap: 8px;
   justify-content: space-between;
-  padding-block: 16px 4px;
+  min-height: 46px; border-bottom: 1px solid var(--review-line);
 }
 #reviewSummary {
   margin: 0;
   font-size: 12px;
-  color: var(--muted);
+  color: var(--review-soft);
 }
 #reviewResetButton {
   border: 0;
@@ -10558,7 +10572,7 @@ details[open] > summary .summary-action {
   border-radius: 0;
   background: none;
   box-shadow: none;
-  font-size: 12px;
+  min-height: 44px; font: 500 13px/1.4 var(--font-ui); color: var(--review-green);
   white-space: nowrap;
 }
 [data-panel="review"] .search-results {
@@ -10570,80 +10584,87 @@ details[open] > summary .summary-action {
 [data-panel="review"] .review-page {
   position: relative;
   display: grid;
-  grid-template-columns: 42px minmax(0, 1fr);
-  gap: 12px;
+  grid-template-columns: 40px minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
   width: 100%;
-  min-height: 110px;
-  padding: 18px 2px;
+  min-height: 80px;
+  padding: 16px 0;
   border: 0 !important;
-  border-bottom: 1px solid var(--line) !important;
+  border-bottom: 1px solid var(--review-line) !important;
   border-radius: 0 !important;
   background: none;
   box-shadow: none;
   text-align: left;
   transition: background-color 140ms ease;
 }
-[data-panel="review"] .review-page:hover {
-  background: color-mix(in srgb, var(--page-accent) 6%, transparent);
-  transform: none;
+[data-panel="review"] .review-page:focus-visible { background: #f2f4ed !important; }
+@media (hover: hover) {
+  [data-panel="review"] .review-page:hover { background: #f2f4ed !important; transform: none; }
 }
 [data-panel="review"] .review-page__date {
   display: grid;
   align-content: start;
   gap: 4px;
   padding-top: 2px;
-  color: var(--muted);
+  color: var(--review-green);
   text-align: center;
 }
 .review-page__date small {
-  font-size: 11px;
+  font: 500 12px/1.35 var(--font-ui);
 }
 .review-page__date strong {
   font-family: Georgia, serif;
-  font-size: 25px;
+  font-size: 24px;
   font-weight: 400;
-  color: var(--ink);
+  color: var(--review-green);
   line-height: 1.1;
 }
 [data-panel="review"] .review-page__body {
   display: grid;
   min-width: 0;
   gap: 6px;
-  color: var(--ink);
+  color: var(--review-ink);
+  padding-right: 22px;
 }
 .review-page__meta {
-  padding-right: 14px;
-  font-size: 10px;
-  line-height: 1.6;
-  color: var(--muted);
+  font: 400 12px/1.5 var(--font-ui);
+  color: var(--review-soft);
   overflow-wrap: anywhere;
 }
 .review-page__title {
-  font-size: 15px;
+  font-size: 16px;
   line-height: 1.5;
   font-weight: 600;
   overflow-wrap: anywhere;
 }
 [data-panel="review"] .review-page__excerpt {
-  font-size: 13px;
-  line-height: 1.7;
-  color: var(--muted);
+  font: 500 16px/1.55 var(--font-ui);
+  color: var(--review-ink);
+  text-wrap: pretty;
   overflow-wrap: anywhere;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.review-page mark {
-  background: color-mix(in srgb, var(--page-accent) 18%, transparent);
-  color: var(--ink);
+[data-panel="review"] .review-page__title + .review-page__excerpt {
+  font-size: 14px; color: #4d5b52; font-weight: 400;
 }
-.review-page__bookmark {
+.review-page mark {
+  background: #e3ecde;
+  color: #204a36;
+  border-radius: 2px;
+  word-break: keep-all;
+}
+[data-panel="review"] .review-page__bookmark {
   position: absolute;
   right: 0;
   top: 19px;
-  width: 14px;
-  height: 14px;
+  width: 17px;
+  height: 17px;
+  color: var(--review-green);
+  fill: currentColor;
 }
 .review-more {
   width: 100%;
@@ -10664,12 +10685,6 @@ details[open] > summary .summary-action {
   outline-offset: 3px;
 }
 @media (max-width: 760px) {
-  .right-dock[data-mobile-panel="review"] {
-    width: auto !important;
-    left: 8px !important;
-    right: 8px !important;
-    transform: none !important;
-  }
   .spread-nav {
     grid-template-columns: 32px minmax(0, 1fr) 32px auto 36px !important;
   }
@@ -11206,7 +11221,7 @@ body.editor-shell .editor-more {
 }
 body.editor-shell .editor-more__menu {
   position: absolute !important;
-  top: 40px !important;
+  top: calc(100% + 8px) !important;
   left: 0 !important;
   right: auto !important;
   border: 1px solid var(--shell-line) !important;
@@ -11628,10 +11643,6 @@ body.editor-shell :is(#journalEditor, [data-source-id="journalEditor"]) {
   font: 16px/2 var(--font-ui) !important;
   color: #3c473f;
 }
-body.editor-shell :is(#journalEditor, [data-source-id="journalEditor"])::before {
-  color: #9aa59d !important;
-  font-size: 14px;
-}
 body.editor-shell :is(#journalEditor, [data-source-id="journalEditor"]) p {
   margin: 0 0 1em;
 }
@@ -11975,21 +11986,24 @@ body.editor-shell .right-dock {
   max-width: 100vw !important;
   height: 100dvh !important;
   max-height: 100dvh !important;
-  padding: 22px !important;
+  padding: 0 20px calc(24px + env(safe-area-inset-bottom)) !important;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 18px !important;
   overflow-y: auto !important;
   overscroll-behavior: contain;
   scrollbar-width: thin;
 }
 body.editor-shell .right-dock__header {
   position: sticky;
-  top: -22px;
+  top: 0;
   z-index: 25;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 66px;
-  margin: -22px -22px 20px;
-  padding: 16px 22px;
+  min-height: calc(60px + env(safe-area-inset-top));
+  margin: 0 -20px;
+  padding: env(safe-area-inset-top) 13px 0 20px;
   border-bottom: 1px solid var(--shell-line);
   background: var(--shell-surface);
 }
@@ -12012,17 +12026,21 @@ body.editor-shell .right-dock .dock-section > .section-title > span {
   font: 11px/1.5 var(--font-ui);
   color: var(--shell-muted);
 }
-body.editor-shell #dockCloseButton {
+body.editor-shell #rightDock #dockCloseButton {
   position: static !important;
   inset: auto !important;
-  width: 32px !important;
-  height: 32px !important;
-  min-height: 32px !important;
+  width: 44px !important;
+  height: 44px !important;
+  min-height: 44px !important;
   border: 0 !important;
-  border-radius: 5px !important;
-  background: #edf2ef !important;
+  border-radius: 50% !important;
+  color: #41534a !important;
+  background: radial-gradient(circle, #e9eee9 15px, transparent 16px) !important;
   box-shadow: none !important;
   z-index: 20;
+}
+body.editor-shell #rightDock #dockCloseButton:is(:hover, :focus-visible) {
+  background: radial-gradient(circle, #dce7df 16px, transparent 17px) !important;
 }
 body.editor-shell .right-dock .dock-section > .section-title {
   display: none !important;
@@ -12218,10 +12236,6 @@ body.editor-shell[data-book=closed] .document-tools {
     justify-content: space-between;
     min-height: 52px;
     border-top: 1px solid var(--ui-divider);
-  }
-  body.editor-shell .save-details__panel {
-    left: 0;
-    right: auto;
   }
 }
 @media (max-width: 600px) {
@@ -12796,36 +12810,12 @@ body.editor-shell :is(.settings-group, .trash-bin, .page-history) > summary::aft
 body.editor-shell :is(.date-browser, .settings-group, .page-extras, .trash-bin, .page-history)[open] > summary::after {
   transform: translateY(1px) rotate(-135deg);
 }
-/* Review: the search box has one border (its container), and the date filter uses the shared chevron. */
+/* The search box has one border, on its container. */
 body.editor-shell [data-panel="review"] .search-field input {
   border: 0 !important;
   border-radius: 0 !important;
   background: transparent !important;
   box-shadow: none !important;
-}
-body.editor-shell .review-date-range > summary {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  list-style: none;
-  cursor: pointer;
-}
-body.editor-shell .review-date-range > summary::-webkit-details-marker {
-  display: none;
-}
-body.editor-shell .review-date-range > summary::after {
-  content: "";
-  width: 5px;
-  height: 5px;
-  margin-left: auto;
-  border-right: 1.5px solid currentColor;
-  border-bottom: 1.5px solid currentColor;
-  transform: translateY(-2px) rotate(45deg);
-  opacity: .55;
-  transition: transform .15s ease;
-}
-body.editor-shell .review-date-range[open] > summary::after {
-  transform: translateY(1px) rotate(-135deg);
 }
 /* Footer position stays on one line: "10月16日 · 28 字" beside "1–2 / 2 页". */
 body.editor-shell .spread-position :is(small, strong) {
@@ -13223,11 +13213,14 @@ body.editor-shell .editor-toolbar :is(button, summary) > svg {
   width: 18px !important;
   height: 18px !important;
 }
-body.editor-shell .editor-more__menu button {
+body.editor-shell .editor-toolbar .editor-more__menu button {
   display: flex !important;
   align-items: center;
   gap: 12px !important;
-  min-height: 36px;
+  width: 100% !important;
+  max-width: none !important;
+  min-height: 44px !important;
+  justify-content: flex-start !important;
   padding: 0 12px !important;
   border-radius: 6px !important;
 }
@@ -13254,9 +13247,18 @@ body.editor-shell .editor-more__menu {
   grid-template-columns: 1fr !important;
   gap: 2px !important;
   width: 184px !important;
+  max-height: min(var(--more-room, 100dvh), max(56px, calc(100dvh - 158px - env(safe-area-inset-bottom))));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 6px !important;
   border-radius: 10px !important;
   box-shadow: 0 10px 34px #1f2d2414, 0 1px 3px #1f2d2414 !important;
+}
+@media screen and (max-height: 440px) {
+  body.editor-shell .editor-more__menu {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    width: 254px !important;
+  }
 }
 body.editor-shell :is(#prevDayButton, #nextDayButton, #prevSpreadButton, #nextSpreadButton) > svg {
   width: 18px;
@@ -13535,10 +13537,9 @@ body.editor-shell .page-number {
   --line: 28px;
   --ink: #2b322d;
   --ink-soft: #566059;
-  /* Small labels meet 4.5:1 on the paper; placeholder hints sit a step lighter, about 3.7:1, which is
-     readable as a hint without being mistaken for writing (they were 2.2:1). */
-  --ink-muted: #6c736d;
-  --ink-hint: #7a807b;
+  /* Keep even the lighter hints above 4.5:1 on all five base paper tones. */
+  --ink-muted: #59655e;
+  --ink-hint: #626961;
   --hairline: color-mix(in srgb, var(--paper-rule, #aeb8b0) 58%, transparent);
   --hairline-strong: color-mix(in srgb, var(--ink) 34%, transparent);
 }
@@ -14164,12 +14165,30 @@ body.editor-shell .document-footer :is(.spread-nav, .save-controls) {
 body.editor-shell .document-footer .save-controls { position: absolute; right: 28px; padding: 0 14px !important; }
 body.editor-shell .save-details__panel { bottom: calc(100% + 12px) !important; }
 body.editor-shell .action-toast { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 58px) !important; }
+/* Keep the backup action reachable even while a notification is on screen. */
+body.editor-shell:has(#saveDetails[open], #saveState[data-state=error]) .action-toast {
+  top: max(8px, env(safe-area-inset-top)); bottom: auto !important;
+}
+body.editor-shell:has(#saveDetails[open]) .action-toast.is-hint { display: none !important; }
+body.editor-shell .save-details__panel #saveBackupButton { min-height: 44px; }
 
 @media (max-width: 720px) {
   body.editor-shell[data-book] .document-footer { justify-content: space-between !important; padding: 0 12px !important; }
   body.editor-shell .document-footer .spread-nav { justify-content: flex-start !important; gap: 2px !important; }
   /* On a phone the save state is its dot alone; the details are one tap away as before. */
-  body.editor-shell .document-footer .save-controls { position: static; min-width: 44px; padding: 0 !important; justify-content: center; gap: 0 !important; }
+  /* Anchor to the whole pill, including Today. The summary moves left when
+     browsing a different day, but the popover must stay inside the paper. */
+  body.editor-shell .document-footer .save-controls { position: relative; right: auto; min-width: 44px; padding: 0 !important; justify-content: center; gap: 0 !important; }
+  body.editor-shell .document-footer .save-details { position: static; }
+  body.editor-shell .document-footer .save-details__panel {
+    max-height: calc(100dvh - 98px - env(safe-area-inset-bottom) - env(safe-area-inset-top));
+    overscroll-behavior: contain;
+  }
+  body.editor-shell .document-footer:has(#saveState[data-state=error]) { flex-wrap: wrap-reverse; justify-content: flex-end !important; }
+  body.editor-shell .document-footer:has(#saveState[data-state=error]) .spread-nav { margin-right: auto; }
+  body.editor-shell .document-footer:has(#saveState[data-state=error]) .save-details__panel {
+    max-height: calc(100dvh - 150px - env(safe-area-inset-bottom) - env(safe-area-inset-top));
+  }
   /* The date is in the top bar; the pill keeps the page count, which then never truncates. */
   body.editor-shell .document-footer #spreadScopeLabel { display: none !important; }
   /* "Today" sits in the save pill as plain text, not a second pill inside it. */
@@ -14186,7 +14205,11 @@ body.editor-shell .action-toast { bottom: calc(max(14px, env(safe-area-inset-bot
     color: var(--ink) !important;
   }
   body.editor-shell .document-footer #saveState { font-size: 0 !important; gap: 0 !important; }
-  body.editor-shell .document-footer #saveState::before { font-size: 9px !important; }
+  body.editor-shell .document-footer #saveState::before {
+    display: block !important; content: attr(data-short);
+    font: 500 13px/1.5 var(--font-ui); color: inherit;
+  }
+  body.editor-shell .document-footer .save-details > summary::before,
   body.editor-shell .document-footer .save-details > summary::after { content: none !important; }
   body.editor-shell .document-footer .save-details > summary { padding: 0 !important; justify-content: center; width: 44px; }
   /* The formatting row shows while typing, the brushes while drawing; otherwise the page gets the room.
@@ -14909,6 +14932,15 @@ body.editor-shell[data-book=open] .journal-spread[data-mode=weekly] .weekly-view
 }
 body.editor-shell[data-book=open] .journal-spread .week-grid > .week-day { height: auto !important; min-height: 0 !important; align-items: stretch !important; }
 body.editor-shell[data-book=open] .journal-spread .week-grid > .week-day textarea { height: 100% !important; min-height: 0 !important; resize: none; }
+/* Let the paper scroll when seven readable dates would exceed a short page. */
+@media screen {
+  body.editor-shell[data-book=open] .journal-spread[data-mode=weekly] .paper-page > .weekly-view:not([hidden]) {
+    flex: 1 0 auto;
+  }
+  body.editor-shell[data-book=open] .journal-spread[data-mode=weekly] .weekly-view > .week-grid {
+    min-height: calc(7 * (2 * var(--line) + 16px)) !important;
+  }
+}
 
 /* ==== Type scale ====
    Five sizes on the page, each about a quarter larger than the one below (a major third), so the
@@ -15077,7 +15109,7 @@ body.editor-shell .journal-spread[data-mode=weekly] .week-day.is-current::after 
 
 /* The week: the day's own page is a small tag at the row's top right; the row stays for writing. */
 body.editor-shell .journal-spread[data-mode=weekly] .week-grid > .week-day { position: relative; grid-template-rows: minmax(0, 1fr) !important; }
-body.editor-shell .journal-spread[data-mode=weekly] .week-day > textarea { padding-right: 52px !important; }
+body.editor-shell .journal-spread[data-mode=weekly] .week-day:has(.week-day__linked) > textarea { padding-right: 52px !important; }
 body.editor-shell .journal-spread[data-mode=weekly] .week-day > .week-day__linked {
   position: absolute !important; right: 0; top: 10px; grid-area: auto !important; margin: 0 !important;
   height: 22px; padding: 0 8px !important; border: 0 !important; border-radius: 11px !important;
@@ -15093,50 +15125,69 @@ body.editor-shell .journal-spread[data-mode=monthly] .collection-view:not([hidde
   display: flex !important; flex-direction: column; flex: 1 0 auto;
 }
 body.editor-shell .journal-spread[data-mode=monthly] .month-board {
+  --date-height: 32px;
+  --note-height: 48px;
+  --month-rule: color-mix(in srgb, var(--ink, #283830) 18%, transparent);
+  background: color-mix(in srgb, var(--paper, #fcfbf7) 90%, transparent);
   display: flex; flex-direction: column; flex: 1 0 auto; margin: 2px 0 12px;
 }
 .month-board__weekdays, .month-board__cells { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .month-board__weekdays { padding: 0 0 6px; }
-.month-board__weekdays > span { font: 500 11px/1 var(--font-ui); letter-spacing: 0.12em; color: var(--ink-muted, #6c736d); padding-left: 6px; }
-.month-board__weekdays > .is-saturday { color: #50709a; }
-.month-board__weekdays > .is-sunday { color: #a2564c; }
+.month-board__weekdays > span { font: 500 12px/1.5 var(--font-ui); color: var(--ink-muted, #59655e); text-align: center; }
+.month-board__weekdays > .is-saturday { color: #405d85; }
+.month-board__weekdays > .is-sunday { color: #8e423e; }
 .month-board__cells {
-  flex: 1 0 auto; grid-template-rows: repeat(var(--weeks, 5), minmax(44px, 1fr));
-  border-top: 1px solid color-mix(in srgb, var(--paper-rule, #aeb8b0) 70%, transparent);
-  border-left: 1px solid color-mix(in srgb, var(--paper-rule, #aeb8b0) 70%, transparent);
+  flex: 1 0 auto; grid-template-rows: repeat(var(--weeks, 5), minmax(calc(var(--date-height) + var(--note-height) + 1px), auto));
+  border-top: 1px solid var(--month-rule);
+  border-left: 1px solid var(--month-rule);
 }
 .month-cell {
   position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0;
-  border-right: 1px solid color-mix(in srgb, var(--paper-rule, #aeb8b0) 70%, transparent);
-  border-bottom: 1px solid color-mix(in srgb, var(--paper-rule, #aeb8b0) 70%, transparent);
+  border-right: 1px solid var(--month-rule);
+  border-bottom: 1px solid var(--month-rule);
   transition: background-color 0.2s ease;
 }
 .month-cell.is-muted { background: color-mix(in srgb, var(--paper-rule, #aeb8b0) 8%, transparent); }
 .month-cell:focus-within { background: color-mix(in srgb, var(--accent-strong, #2f5f4c) 5%, transparent); }
 body.editor-shell .month-cell__date {
-  position: relative; align-self: flex-start; min-width: 22px; height: 22px; margin: 4px 0 0 4px; padding: 0 4px !important;
-  border: 0 !important; border-radius: 11px !important; background: none !important; box-shadow: none !important;
-  font: 400 13px/22px var(--font-display) !important; color: var(--ink, #2b322d) !important; text-align: center;
+  position: relative; align-self: center; width: 100%; min-width: 0 !important; flex: 0 0 var(--date-height);
+  height: var(--date-height); margin: 0; padding: 0 !important;
+  border: 0 !important; border-radius: 0 !important; background: none !important; box-shadow: none !important;
+  font: 500 14px/1 var(--font-ui) !important; color: var(--ink, #2b322d) !important; text-align: center;
 }
-.month-cell.is-muted .month-cell__date { color: color-mix(in srgb, var(--ink-muted, #6c736d) 55%, transparent) !important; }
-.month-cell.is-saturday:not(.is-muted) .month-cell__date { color: #50709a !important; }
-.month-cell.is-sunday:not(.is-muted) .month-cell__date { color: #a2564c !important; }
-.month-cell.is-today .month-cell__date { background: var(--accent-strong, #2f5f4c) !important; color: #fff !important; }
+.month-cell.is-muted .month-cell__date { color: var(--ink-muted, #59655e) !important; }
+.month-cell.is-saturday:not(.is-muted, .is-today) .month-cell__date { color: #405d85 !important; }
+.month-cell.is-sunday:not(.is-muted, .is-today) .month-cell__date { color: #8e423e !important; }
+body.editor-shell .month-cell.is-today .month-cell__date {
+  background: radial-gradient(circle, #315846 13px, transparent 14px) !important; color: white !important;
+}
 .month-cell.has-entry .month-cell__date::after {
   content: ""; position: absolute; left: 50%; bottom: 1px; width: 3px; height: 3px; translate: -50% 0; border-radius: 50%; background: currentColor; opacity: 0.6;
 }
 @media (hover: hover) { body.editor-shell .month-cell:not(.is-today) .month-cell__date:hover { background: color-mix(in srgb, var(--accent-strong, #2f5f4c) 10%, transparent) !important; } }
 body.editor-shell .month-cell__note {
-  flex: 1 1 0; width: 100%; min-height: 0 !important; height: 0 !important; margin: 0 !important; padding: 2px 6px 4px !important;
-  border: 0 !important; background: transparent !important; box-shadow: none !important; resize: none; overflow: hidden;
-  font: 400 12px/1.45 var(--font-ui) !important; color: var(--ink, #2b322d) !important;
+  flex: 1 0 auto; width: 100%; min-width: 0; min-height: var(--note-height) !important;
+  height: var(--note-height); margin: 0 !important; padding: 2px !important;
+  border: 0 !important; background: transparent !important; box-shadow: none !important; resize: none;
+  overflow: auto; overflow-wrap: anywhere; scrollbar-width: none;
+  font: 400 14px/1.45 var(--font-ui) !important; color: var(--ink, #2b322d) !important;
 }
-body.editor-shell .month-cell__note:focus { outline: none; }
+/* Keep the real textarea, its caret and IME composition intact. While editing,
+   the current week's note area becomes a full-width writing strip. */
+body.editor-shell .journal-spread[data-mode=monthly] #collectionView .month-cell__note:is(:focus, .is-revealed) {
+  position: relative; z-index: 2;
+  width: calc((100% + 1px) * 7 - 1px) !important;
+  left: calc((100% + 1px) * -1 * var(--weekday));
+  background: var(--paper, #f8f6ef) !important;
+  outline: 2px solid #486859 !important; outline-offset: -2px;
+  font-size: 16px !important; padding: 7px 10px !important;
+  min-height: 62px !important; max-height: max(96px, 30dvh);
+}
+.month-cell:has(.month-cell__note:is(:focus, .is-revealed)) .month-cell__date { text-decoration: underline; text-underline-offset: 3px; }
 body.editor-shell .journal-spread[data-mode=monthly] .collection-calendar { display: none !important; }
 body.editor-shell .journal-spread[data-mode=monthly] .collection-fields { flex: none; }
-@media screen and (max-width: 720px) {
-  body.editor-shell .month-cell__note { font-size: 11px !important; padding: 1px 3px 3px !important; }
-  body.editor-shell .month-cell__date { font-size: 12px !important; margin: 2px 0 0 2px; }
+@media screen and (pointer: coarse) {
+  body.editor-shell .journal-spread[data-mode=monthly] .month-board { --date-height: 44px; }
 }
 
 /* ---- The writing layer on a week's or month's right page ---- */
@@ -15177,9 +15228,13 @@ body.editor-shell .mark-bar__colors > button[aria-pressed="true"] { border-color
 body.editor-shell .journal-spread[data-marking=on] .paper-page--right :is(textarea, input, button:not(.mark-bar button)) { pointer-events: none; }
 /* A day's box keeps small type at its own leading (the page's writing rhythm is for the page). */
 body.editor-shell .journal-spread .paper-page .collection-view .month-cell__note { line-height: 1.45 !important; }
-body.editor-shell .journal-spread[data-mode=monthly] .collection-view:not([hidden]) { flex: 1 1 auto !important; min-height: 0 !important; }
-body.editor-shell .journal-spread[data-mode=monthly] .month-board { flex: 1 1 0 !important; min-height: calc(var(--weeks, 5) * 40px + 20px) !important; }
-body.editor-shell .journal-spread[data-mode=monthly] .month-board__cells { grid-template-rows: repeat(var(--weeks, 5), minmax(40px, 1fr)) !important; }
+body.editor-shell .journal-spread[data-mode=monthly] .collection-view:not([hidden]) { flex: 1 0 auto !important; min-height: 0 !important; }
+body.editor-shell .journal-spread[data-mode=monthly] .paper-page .collection-heading {
+  flex-direction: row !important; align-items: end !important; width: 100%;
+}
+body.editor-shell .journal-spread[data-mode=monthly] .collection-heading small {
+  display: block; flex: none; color: var(--ink-muted); font: 12px/1.5 var(--font-ui); text-align: right;
+}
 body.editor-shell .journal-spread[data-mode=monthly] .collection-view > :is(.collection-heading, .collection-fields) { flex: 0 0 auto !important; }
 body.editor-shell .journal-spread[data-mode=monthly] .collection-view:not([hidden]) { row-gap: 10px !important; padding-bottom: 0 !important; }
 body.editor-shell .journal-spread[data-mode=monthly] .collection-view > .collection-heading { margin-bottom: 4px !important; }
@@ -15504,6 +15559,18 @@ body.editor-shell .document-chrome :where(.date-nav > button, .insert-tools > bu
 
 }
 
+/* A tablet in portrait still has the left/right switch before the pen tools.
+   Let the tray extend under the switch so its last two buttons stay in reach. */
+@media screen and (min-width: 721px) and (max-width: 860px) {
+  #toolDock .tool-dock__ink {
+    left: clamp(-108px, calc(100vw - 820px), 0px);
+    transform-origin: 25% 0;
+  }
+}
+/* With a single toolbar row, the date and sidebar precede the pens. */
+@media screen and (min-width: 1200px) {
+  #toolDock .tool-dock__ink { left: 50%; translate: -50% 0; transform-origin: 50% 0; }
+}
 /* The pen palette. */
 #toolDock .tool-dock__ink {
   height: 56px; padding: 0 12px !important; gap: 10px !important; border-radius: 16px !important;
@@ -15535,6 +15602,10 @@ body.editor-shell #toolDock .tool-size[aria-pressed="true"] { background: var(--
 body.editor-shell #toolDock .tool-step { flex: none !important; width: 32px !important; height: 32px !important; min-height: 0 !important; border-radius: 8px !important; color: var(--ios-label) !important; }
 body.editor-shell #toolDock .tool-step svg { width: 19px; height: 19px; }
 body.editor-shell #toolDock .tool-step:disabled { opacity: 0.28; }
+@media (pointer: coarse) {
+  body.editor-shell #toolDock .tool-step { position: relative; }
+  body.editor-shell #toolDock .tool-step::after { content: ""; position: absolute; inset: -5px; }
+}
 #toolDock .tool-dock__sep { width: 0.5px; height: 28px; background: var(--ios-sep); margin: 0; }
 body.editor-shell #toolDock .tool-kind { height: 30px !important; padding: 0 12px !important; border-radius: 8px !important; background: var(--ios-fill) !important; color: #c23b30 !important; font: 500 13px/30px -apple-system, "PingFang SC", sans-serif !important; }
 #toolDock .tool-hint { font: 13px/1 -apple-system, "PingFang SC", sans-serif; color: var(--ios-secondary); }
@@ -15612,6 +15683,235 @@ body.editor-shell .prompt-row > button, body.editor-shell .daily-prompt__actions
 body.editor-shell .mini-weekdays span { font-size: 12px !important; color: #66706a !important; }
 body.editor-shell #sidebarSupportLink small { font-size: 12px !important; color: #8c4a40 !important; }
 body.editor-shell :is(.linked-plans, .page-history) > summary { padding-block: 6px; }
+
+/* Let the toolbar shrink independently of the paper. A day, a week and a
+   five-year page have different labels, but should never widen the desk. */
+@media screen {
+  body.editor-shell .workspace { grid-template-columns: minmax(0, 1fr); }
+  body.editor-shell .document-chrome, body.editor-shell .document-tools { min-width: 0; }
+  body.editor-shell .tag-input-row #tagInput { flex: 1 1 0; min-width: 0; }
+  body.editor-shell .tag-input-row #addTagButton {
+    flex: none; min-width: 48px; min-height: 44px; padding: 0 8px;
+    font: 500 14px/1.4 var(--font-ui); color: var(--ink); background: transparent;
+    border: 0; border-radius: 8px;
+  }
+  body.editor-shell #addTagButton:is(:hover,:active) { background: var(--ios-track); }
+  body.editor-shell :is(button, summary, a[href], select, [tabindex="0"]):focus-visible {
+    outline: 2px solid var(--ui-primary, #305846) !important; outline-offset: -2px;
+  }
+  body.editor-shell .sidebar :is(button, a[href]):focus-visible { outline-offset: -3px; }
+}
+@media print {
+  body.editor-shell :is(.tag-input-row, #taskInput, #fragmentInput, #bulletInput) { display: none !important; }
+}
+
+/* A paper slip for mood, writing prompts and tags. It stays inside the
+   page column, including when a long tag is recorded on a narrow screen. */
+@media screen {
+  #entryContext { max-width: 100%; }
+  #entryContext summary > span { flex: none; }
+  #entryContext #entryContextMeta {
+    min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  #entryContext[open] > .entry-context__content {
+    --slip-line: #e1e4da;
+    --slip-ink: #315846;
+    --slip-hit: 36px;
+    top: calc(100% + 3px); width: min(368px, 100%);
+    max-height: min(420px, var(--slip-room, 64dvh));
+    padding: 15px 16px 16px !important;
+    scroll-padding-block: 10px;
+    background: #fcfbf7;
+    color: #2e4037; font: 400 14px/1.45 var(--font-ui);
+    border: 1px solid #d9ddd3; border-radius: 14px;
+    box-shadow: 0 12px 32px #273f3014, 0 2px 6px #273f300a;
+  }
+  #entryContext .entry-context__content > :not([hidden]) {
+    display: grid !important; grid-template-columns: minmax(0, 1fr);
+    align-items: center; gap: 8px !important; margin: 0 !important;
+  }
+  #entryContext .entry-context__content > :not([hidden]) ~ :not([hidden]) {
+    margin-top: 14px !important; padding-top: 12px !important;
+    border-top: 1px solid var(--slip-line) !important;
+  }
+  #entryContext .context-heading {
+    display: flex; justify-content: space-between; align-items: baseline; gap: 6px;
+    grid-column: 1 / -1;
+  }
+  #entryContext .context-heading, #entryContext .context-heading span {
+    color: #2e4138 !important; font: 600 14px/20px var(--font-ui) !important; letter-spacing: .02em;
+  }
+  #entryContext .context-heading small { font: 400 12px/18px var(--font-ui); color: #616b63; }
+  #entryContext .mood-select:not(:has([aria-checked=true])) small { display: none; }
+  #entryContext .mood-chips, #entryContext .entry-context__content > .prompt-row:not([hidden]) {
+    display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px !important;
+  }
+  #entryContext .mood-chips { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  #entryContext :is(.mood-chips, .prompt-row) button, #entryContext #addTagButton {
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    min-width: 0 !important; height: var(--slip-hit); min-height: var(--slip-hit) !important;
+    padding: 0 !important; white-space: nowrap; border-radius: 9px !important;
+    border: 1px solid var(--slip-line) !important; background: #fffefa !important;
+    color: #34483e !important; font: 400 13px/1.35 var(--font-ui) !important;
+    letter-spacing: 0;
+  }
+  #entryContext .mood-chips button::before {
+    content: ""; width: 7px; height: 7px; background: var(--mood-color); border-radius: 50%;
+  }
+  #entryContext [data-mood=sunny] { --mood-color: #d89d36; }
+  #entryContext [data-mood=calm] { --mood-color: #719d85; }
+  #entryContext [data-mood=spark] { --mood-color: #ac8bbc; }
+  #entryContext [data-mood=busy] { --mood-color: #cb8061; }
+  #entryContext [data-mood=tired] { --mood-color: #ab9977; }
+  #entryContext [data-mood=low] { --mood-color: #7b95b4; }
+  #entryContext [data-mood=tense] { --mood-color: #bd7274; }
+  #entryContext .mood-chips [aria-checked=true]::before {
+    height: 5px; width: 9px; border-radius: 0; background: none;
+    border-left: 1.5px solid; border-bottom: 1.5px solid; transform: translateY(-1px) rotate(-45deg);
+  }
+  #entryContext .prompt-row button, #entryContext #addTagButton {
+    background: #eaf0e9 !important; border-color: transparent !important;
+    color: var(--slip-ink) !important; font-weight: 500 !important;
+  }
+  #entryContext :is(.mood-chips, .prompt-row) button:hover, #entryContext #addTagButton:hover {
+    background: #e2ebe1 !important; border-color: #b4c8b7 !important;
+  }
+  #entryContext .mood-chips button[aria-checked=true],
+  #entryContext #tagInput:not(:placeholder-shown) + #addTagButton {
+    color: #fff !important; background: var(--slip-ink) !important;
+    border-color: var(--slip-ink) !important; font-weight: 500 !important;
+  }
+  #entryContext button:focus-visible { outline: 2px solid var(--slip-ink) !important; outline-offset: 1px !important; }
+  #entryContext .tag-input-row {
+    min-width: 0; padding: 0 !important; gap: 7px; border: 0; position: relative;
+  }
+  #entryContext .tag-input-row > span {
+    position: absolute; left: 12px; color: #5b7165; font: 500 16px/1 var(--font-ui); pointer-events: none;
+  }
+  #entryContext #tagInput {
+    width: 0; min-width: 0 !important; height: var(--slip-hit) !important; min-height: var(--slip-hit) !important;
+    background: #fffefa !important; border: 1px solid #d6dcd1 !important; border-radius: 9px !important;
+    padding: 0 8px 0 29px !important; color: #2f4237 !important; font: 400 14px/1.4 var(--font-ui) !important;
+  }
+  #entryContext #tagInput::placeholder { font: 400 14px/1.4 var(--font-ui) !important; color: #687068 !important; }
+  #entryContext #tagInput:focus { border-color: var(--slip-ink) !important; box-shadow: 0 0 0 2px #31584616 !important; }
+  #entryContext #addTagButton { width: 60px; }
+  #entryContext #tagList:empty { display: none; }
+  #entryContext #tagList { padding: 0; flex-wrap: wrap; min-width: 0; }
+  #entryContext .tag-pill { max-width: 100%; min-width: 0; font-weight: 500 !important; padding: 0 0 0 10px !important; gap: 1px; }
+  #entryContext .tag-pill__label { min-width: 0; white-space: normal; overflow-wrap: anywhere; padding-block: 5px; }
+  #entryContext .tag-pill__remove { flex: none; width: 30px !important; height: 30px !important; opacity: 1; color: #466451; }
+}
+@media screen and (pointer: coarse) {
+  #entryContext[open] > .entry-context__content { --slip-hit: 44px; }
+  #entryContext #tagInput { font-size: 16px !important; }
+  #entryContext .tag-pill__remove { width: 44px !important; height: 44px !important; }
+}
+@media screen and (max-width: 374px) {
+  #entryContext[open] > .entry-context__content { padding: 12px !important; }
+  #entryContext .mood-chips button { gap: 3px; font-size: 12px !important; }
+  #entryContext .entry-context__content > :not([hidden]) ~ :not([hidden]) {
+    margin-top: 9px !important; padding-top: 9px !important;
+  }
+}
+@media screen and (max-height: 620px) and (min-width: 721px) and (min-aspect-ratio: 5/4) and (max-width: 1100px) {
+  #entryContext[open] > .entry-context__content {
+    width: 100%; padding: 10px 14px !important;
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 14px;
+  }
+  #entryContext .entry-context__content > .mood-select:not([hidden]) { grid-row: span 2; align-self: start; }
+  #entryContext .entry-context__content > :not([hidden]) ~ :not([hidden]) {
+    margin-top: 0 !important; padding-top: 0 !important; border-top: none !important;
+  }
+  #entryContext .entry-context__content > .mood-select:not([hidden]) + .tag-panel:not([hidden]) + .prompt-row:not([hidden]) {
+    margin-top: 6px !important; padding-top: 6px !important; border-top: 1px solid var(--slip-line) !important;
+  }
+}
+
+/* Provide a taller tap area without borrowing the next button's column. */
+@media screen and (pointer: coarse) {
+  body.editor-shell :is(#tagInput, #taskInput, #bulletInput, #fragmentInput, #searchInput) { font-size: 16px !important; }
+  body.editor-shell .document-chrome :is(.seg-host > button, .insert-tools > button, #prevDayButton, #nextDayButton, #sidebarToggle)::before {
+    inset: 50% 0 auto; height: 44px; transform: translateY(-50%);
+  }
+  body.editor-shell .document-chrome :is(#prevDayButton, #nextDayButton, #sidebarToggle, [data-calendar-scale], [data-mobile-page-target])::after { content: none; }
+}
+@media screen and (pointer: coarse) and (min-width: 721px) and (max-width: 1199px) {
+  body.editor-shell .document-chrome :is(#sidebarToggle, #prevDayButton, #nextDayButton, .topbar-actions button),
+  body.editor-shell .document-chrome #toolDock .tool-dock__tools > button { min-width: 44px !important; }
+}
+@media screen and (max-width: 720px) {
+  body.editor-shell[data-book=open] .document-chrome {
+    --tool-cell: clamp(32px, 12.5vw - 5px, 44px);
+    --nav-cell: clamp(38px, 12vw, 44px);
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+  }
+  body.editor-shell[data-book=open] .document-chrome .topbar {
+    gap: 0 !important; padding-inline: 4px !important;
+  }
+  body.editor-shell .document-chrome :is(#sidebarToggle, #prevDayButton, #nextDayButton) {
+    width: var(--nav-cell) !important; min-width: var(--nav-cell) !important;
+    height: 44px !important; flex: 0 0 var(--nav-cell); padding: 0 !important;
+  }
+  body.editor-shell .top-date { height: 44px; }
+  body.editor-shell[data-book=open] .document-chrome .calendar-scale-nav { flex: none; margin-left: auto; }
+  body.editor-shell[data-book=open] .document-chrome .calendar-scale-nav > button {
+    padding: 0 clamp(3px, 3vw - 6px, 10px) !important;
+    min-width: var(--nav-cell) !important; white-space: nowrap;
+  }
+  body.editor-shell[data-book=open] .document-chrome .document-tools {
+    height: 46px !important; padding: 0 6px 2px !important; gap: 4px !important;
+  }
+  body.editor-shell[data-book=open] .document-chrome .mobile-page-switcher > button {
+    min-width: var(--tool-cell) !important; padding: 0 3px !important; white-space: nowrap;
+  }
+  body.editor-shell[data-book=open] .document-tools #toolDock .tool-dock__tools > button,
+  body.editor-shell[data-book=open] .document-tools .insert-tools > button {
+    width: var(--tool-cell) !important; min-width: var(--tool-cell) !important;
+    padding: 0 !important;
+  }
+  body.editor-shell[data-book=open] .document-tools .insert-tools { gap: 0 !important; }
+}
+@media screen and (max-width: 440px) {
+  body.editor-shell .top-date { flex: 1 1 auto; justify-content: center; }
+  body.editor-shell .top-date__text { font-size: 0; gap: 4px; padding: 0; }
+  body.editor-shell .top-date__text::before { content: attr(data-short); font: 500 14px/32px var(--font-ui); }
+  body.editor-shell .document-footer .spread-nav { gap: 0 !important; }
+  body.editor-shell .document-footer #footerTodayButton { margin: 0; padding: 0 6px !important; }
+}
+@media screen and (max-width: 374px) {
+  body.editor-shell[data-book=open] .document-chrome .document-tools { padding-inline: 3px !important; gap: 3px !important; }
+  body.editor-shell .top-date__text::before { content: attr(data-compact); }
+  body.editor-shell .top-date__text::after { content: none; }
+  body.editor-shell[data-book=open] .document-chrome .seg-host > button { font-size: 12px !important; }
+  body.editor-shell[data-book] .document-footer { padding-inline: 4px !important; gap: 4px !important; }
+  body.editor-shell[data-book] .document-footer .spread-nav { padding: 0 2px !important; }
+  body.editor-shell .document-footer :is(#prevSpreadButton, #nextSpreadButton, #bookmarkPageButton, #addSpreadButton) {
+    min-width: 38px !important; width: 38px !important; padding: 0 !important;
+  }
+  body.editor-shell .spread-nav > button::after { width: 100% !important; }
+}
+/* On split screens the button to return to today needs space beside the bookmark. */
+@media screen and (min-width: 721px) and (max-width: 960px) {
+  body.editor-shell[data-book] .document-footer { justify-content: space-between !important; padding-inline: 18px !important; }
+  body.editor-shell .document-footer .save-controls { position: static; }
+}
+@media screen and (min-width: 1200px) and (max-width: 1339px) {
+  body.editor-shell[data-book=open]:not(.is-sidebar-collapsed) .document-chrome .insert-tools > button {
+    min-width: 40px !important; width: 40px !important; padding: 0 !important;
+  }
+  body.editor-shell[data-book=open]:not(.is-sidebar-collapsed) .document-chrome .insert-tools > button span { display: none !important; }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  body.editor-shell[data-book=open] :is(.document-chrome, .context-tools > .editor-toolbar, #toolDock .tool-dock__ink, .spread-nav, .save-controls) {
+    -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
+    background: #f7f9f8 !important; color: #203a31;
+  }
+  body.editor-shell .seg-host > button[aria-pressed=true] { outline: 1px solid currentColor; outline-offset: -1px; }
+}
+@media (forced-colors: active) {
+  body.editor-shell .seg-host > button[aria-pressed=true] { outline: 2px solid Highlight; outline-offset: -2px; }
+}
 
 /* A loose sample leaf, shared by the shelf and the interactive stationery book. */
 #packShelf .pack-album {
@@ -15707,24 +16007,485 @@ body.editor-shell :is(.linked-plans, .page-history) > summary { padding-block: 6
 #bookChoices button { width:100%; margin:3px 0; overflow-wrap:anywhere; }
 #bookChoices button:disabled, #saveCard, #cutoutTools button:last-child { color:white; background:#415e50; }
 #shareCanvas { display:block; width:100%; max-height:51dvh; object-fit:contain; }
+#promptSampleButton[hidden] { display: none !important; }
+#guideDialog { width: min(440px, 94vw); padding: 0 20px 14px; }
+#guideDialog .guide-head {
+  position: sticky; top: 0; z-index: 1; justify-content: space-between; align-items: center;
+  margin: 0; padding: 4px 0; background: #fbf8ef; font: 13px var(--font-ui); color: #526257;
+}
+#guideDialog .guide-head button { width: 44px; padding: 0; font-size: 23px; background: transparent; }
+.guide-leaf {
+  background: radial-gradient(#97855f38 .7px, transparent .9px) 2px 0/13px 13px, #f6f1e5;
+  padding: 20px 18px 0; border-block: 1px solid #ddd6c6; display: flow-root;
+}
+#guideDialog .guide-leaf p { font: 16px/1.85 var(--font-page, serif); margin: 12px 0 0; }
+#guideDialog .guide-leaf img { float: right; margin: -6px 0 0 8px; }
+#guideDialog .guide-leaf .guide-tag { font: 13px/1.6 var(--font-ui); color: #59695f; margin: 28px 0 20px; }
+#guideDialog dl { display: grid; grid-template-columns: max-content 1fr; gap: 10px 16px; font: 14px/1.65 var(--font-ui); margin: 20px 0; }
+#guideDialog dt { font-weight: 600; }
+#guideDialog dd { margin: 0; }
+#guideDialog .guide-actions { margin: 0; justify-content: space-between; }
+#guideDialog #guideStickers { background: #365341; color: #fff; }
 #shareDialog form { justify-content:space-between; }
-#cutoutTools:not([hidden]) { display:flex; gap:2px; position:fixed; z-index:120; bottom:calc(84px + env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%); padding:5px; white-space:nowrap; }
-#cutoutTools button { min-width:42px; padding:8px; }
-body.has-dock-open #cutoutTools, body:not([data-book="open"]) #cutoutTools { display:none; }
+#cardArtOption:not([hidden]) { display: flex; align-items: center; gap: 8px; font-size: 14px; min-height: 44px; margin-top: -8px; cursor: pointer; }
+#cardArtOption #cardShowArt { flex: none; margin: 0; padding: 0; width: 18px; height: 18px; min-height: 18px; accent-color: #365341; }
+#cardSummary { margin: 10px 0; }
+#shareDialog #saveCard { color: white; background: #365341; display: inline-flex; align-items: center; }
+#shareDialog #saveCard[hidden] { display: none; }
+#cutoutTools:not([hidden]) {
+  display:flex; gap:2px; align-items:center; position:fixed; z-index:120;
+  bottom:calc(82px + env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%);
+  padding:5px; white-space:nowrap; background:#fcfbf7; border-color:#d8dbd3; border-radius:17px;
+  color:#315846; box-shadow:0 2px 4px #263f3010, 0 8px 24px #263f301c;
+}
+#cutoutTools button {
+  display:grid; place-items:center; min-width:44px; padding:0; background:transparent;
+  border-radius:12px; font:500 14px var(--font-ui);
+}
+#cutoutTools [data-op=delete] { color:#9d493d; }
+#cutoutTools [data-op=done] { padding:0 16px; background:#315846; color:#fff; }
+#cutoutTools:not([data-place=left],[data-place=right]) [data-op=rotate] { position:relative; margin-left:8px; }
+#cutoutTools:not([data-place=left],[data-place=right]) [data-op=rotate]::before {
+  content:""; width:1px; height:20px; background:#d9ddd5; position:absolute; left:-5px;
+}
+#cutoutTools svg, .cutoutActions svg, .trip-bookmark svg {
+  flex:none; width:20px; height:20px; color:inherit; stroke:currentColor; fill:none;
+  stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round;
+}
+#cutoutTools button:not(:disabled):is(:hover, :focus-visible) { background:#e9efe8; }
+#cutoutTools button[data-op=delete]:is(:hover, :focus-visible) { background:#faeae6; }
+#cutoutTools button[data-op=done]:is(:hover, :focus-visible) { background:#224635; }
+#cutoutTools button:disabled { opacity:.42; cursor:default; }
+#cutoutTools[data-place]:not([hidden]) { bottom:auto; }
+#cutoutTools:is([data-place=left], [data-place=right]):not([hidden]) {
+  display:grid; grid-template-columns:repeat(2, minmax(44px, auto)); transform:none;
+  left:calc(12px + env(safe-area-inset-left));
+}
+#cutoutTools[data-place=right]:not([hidden]) { left:auto; right:calc(12px + env(safe-area-inset-right)); }
+#cutoutTools:is([data-place=left], [data-place=right]) button:last-child { grid-column:1 / -1; }
+body.has-dock-open #cutoutTools, body:not([data-book="open"]) #cutoutTools { display:none !important; }
+@media screen and (max-height: 480px) {
+  body.editor-shell[data-book=open]:has(#cutoutTools:not([hidden])) .document-footer:not(:has([data-state=error])) { display:none !important; }
+}
 .placed-sticker.photo-cutout { width:160px; height:186px; padding:7px 7px 18px; border:0; background:#fffdf7; box-shadow:0 4px 9px #402f2126; transform:rotate(var(--rotate)); }
 .photo-cutout img { width:100%; height:100%; min-height:0; object-fit:cover; pointer-events:none; }
-.cutoutActions > * { flex:1; justify-content:center; }
+@media screen {
+  #stickerLayer .placed-sticker.is-selected { outline:none !important; }
+  #stickerLayer.has-selection::after {
+    content:""; position:absolute; pointer-events:none; z-index:31;
+    left:var(--selection-x); top:var(--selection-y); width:var(--selection-w); height:var(--selection-h);
+    transform:translate(-50%, -50%) rotate(var(--selection-angle));
+    border:1.5px solid #315846; border-radius:7px;
+    box-shadow:0 0 0 2px #fcfbf7d9, inset 0 0 0 1px #fcfbf7d9;
+  }
+}
 body.editor-shell:has(#cutoutTools:not([hidden])) .action-toast { bottom:calc(150px + env(safe-area-inset-bottom)) !important; }
 #returnToNotebook span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 
 /* Small stationery entry points. Keep the writing surface empty. */
 body.editor-shell .library-nav .journey-shortcut { display:flex; align-items:center; gap:10px; min-height:38px; padding:0 12px; font:500 13px/1.4 var(--font-ui); color:#4b6457; border-radius:6px; text-decoration:none; }
 body.editor-shell .library-nav .journey-shortcut:hover { background:var(--shell-active); }
-body.editor-shell .trip-bookmark { display:flex; gap:11px; align-items:center; min-height:54px; margin:10px 0; padding:7px 11px; background:#f7f5eb; border:1px solid #dedecf; border-radius:8px; text-decoration:none; color:#294d40; font:500 14px/1.45 var(--font-ui); text-align:left; }
-.trip-bookmark img { object-fit:cover; border-radius:2px; }
-.trip-bookmark small { display:block; font:400 12px/1.4 var(--font-ui); color:#626f62; }
-.trip-bookmark span:last-child { margin-left:auto; }
+/* Stationery drawer. The outer drawer is the only scrolling surface. */
+body.editor-shell .cutoutActions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin:0; }
+body.editor-shell .cutoutActions > .wide-button {
+  position:relative; display:flex; justify-content:center; align-items:center; min-width:0; gap:7px;
+  padding:0 6px !important; min-height:46px !important; margin:0 !important;
+  border:1px solid #d6ded4 !important; border-radius:11px !important;
+  background:#f3f6f0 !important; color:#315846 !important; font:500 14px var(--font-ui) !important;
+}
+body.editor-shell .cutoutActions > .file-button {
+  background:#315846 !important; border-color:#315846 !important; color:#fff !important;
+}
+.cutoutActions #cutoutFile {
+  display:block; position:absolute; opacity:0; inset:0; width:100%; height:100%; cursor:pointer;
+}
+.cutoutActions > .file-button:focus-within { outline:2px solid #315846; outline-offset:3px; }
+body.editor-shell .trip-bookmark {
+  display:flex; gap:12px; align-items:center; padding:12px 0; margin:2px 0 12px;
+  border-bottom:1px solid #e2e4db; text-decoration:none; color:#315846; font:500 14px/1.5 var(--font-ui); text-align:left;
+}
+.trip-bookmark img { width:clamp(56px,18vw,76px); height:36px; object-fit:cover; border-radius:4px; }
+.trip-bookmark small { display:block; font:400 12px/1.55 var(--font-ui); color:#606a60; }
+.trip-bookmark svg { width:17px; height:17px; margin-left:auto; }
+body.editor-shell #stickerCategoryTabs {
+  position:sticky !important; top:calc(68px + env(safe-area-inset-top)); z-index:15;
+  box-shadow:0 0 0 8px var(--shell-surface, #fcfbf7) !important;
+  background:#eaece5 !important; padding:3px !important; border-radius:12px !important; margin:0 0 16px;
+}
+body.editor-shell [data-panel=stickers] :is(.sticker-sample, .pack-sample, .pack-card__unlock, .pack-album) {
+  scroll-margin-top:calc(130px + env(safe-area-inset-top));
+}
+body.editor-shell #stickerCategoryTabs > button {
+  min-height:38px !important; padding:0 2px !important; font:500 14px/1 var(--font-ui) !important;
+  color:#4d5b51 !important; opacity:1; white-space:nowrap;
+}
+body.editor-shell #stickerCategoryTabs > button.is-active { color:#234b39 !important; font-weight:600 !important; }
+body.editor-shell #stickerCategoryTabs .seg-pill {
+  border-radius:9px !important; background:#fffefa !important; box-shadow:0 1px 3px #273b2c24 !important;
+}
+body.editor-shell #stickerPalette {
+  max-height:none !important; overflow:visible !important; margin:0; padding:0 1px 8px;
+  grid-template-columns:repeat(6, minmax(0, 1fr)) !important; gap:10px !important;
+}
+#stickerPalette > h3 {
+  grid-column:1/-1; display:flex; gap:12px; align-items:center; font:600 14px/1.5 var(--font-ui);
+  color:#405549; letter-spacing:.03em; margin:10px 0 1px;
+}
+#stickerPalette > h3:first-child { margin-top:0; }
+#stickerPalette > h3::after { content:""; flex:1; height:1px; background:#e1e4db; }
+#stickerPalette.is-filtered > h3, #deleteStickerButton[hidden] { display:none !important; }
+#stickerPalette .sticker-sample {
+  grid-column:span 2; min-width:0; max-width:100%; padding-inline:4px; font-size:13px;
+  box-shadow:0 1px 2px #40372a0f, 0 3px 8px #40372a08 !important;
+}
+#stickerPalette .sticker-sample.tape {
+  grid-column:span 3; min-height:44px !important; border:0 !important; border-radius:0 !important;
+  letter-spacing:.03em !important;
+}
+#stickerPalette .sticker-sample:focus-visible { outline-offset:-5px !important; }
+#deleteStickerButton:not([hidden]) { color:#934d43 !important; border-color:#e3d8d3 !important; }
+@media (max-width: 360px) {
+  body.editor-shell .cutoutActions > .wide-button { gap:5px; font-size:13px !important; }
+  body.editor-shell .trip-bookmark { gap:8px; }
+  #stickerPalette .sticker-sample { font-size:12px; }
+}
 #shareDialog form { flex-wrap:wrap; align-items:center; }
 #shareDialog #cardCopyStatus { color:#315c48; overflow-wrap:anywhere; user-select:text; }
 #shareDialog :is(button,#saveCard) { font-size:14px; padding:8px 10px; }
 @media(max-width:385px){#shareDialog form{gap:4px}#shareDialog :is(button,#saveCard){padding:7px 6px;font-size:13px}}
+
+/* In short landscape windows the writing surface takes the width of the desk.
+   Keep the same breakpoint as usesWideLeaf() for the opening transition. */
+@media screen and (min-aspect-ratio: 5/4) and (max-height: 620px) and (max-width: 1100px) {
+  body.editor-shell .workspace { max-width: none !important; }
+  body.editor-shell:is([data-book=closed], [data-book=opening]) .journal-spread {
+    width: min(70vw, 300px, (100dvh - 32px - env(safe-area-inset-bottom)) / 1.618) !important;
+    top: 50% !important;
+    translate: -50% -50%;
+  }
+  body .closed-cover .closed-cover__label { top: 76% !important; }
+  body .closed-cover .closed-cover__label strong { font-size: 14px !important; }
+  body.editor-shell[data-book=open] .document-chrome {
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+  }
+  body.editor-shell[data-book=open] .view-stage {
+    padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left) !important;
+  }
+  body.editor-shell[data-book=open] .journal-spread {
+    --page-w: calc(100cqw - 2 * var(--frame));
+    --pad-top: 14px;
+    --pad-bottom: calc(76px + env(safe-area-inset-bottom));
+    --pad-x: 42px;
+    grid-template-columns: minmax(0, 1fr) !important;
+    width: 100% !important;
+    height: 100% !important;
+  }
+  body.editor-shell[data-book=open] .journal-spread[data-mobile-page=write] .paper-page--right,
+  body.editor-shell[data-book=open] .journal-spread[data-mobile-page=ink] .paper-page--left,
+  body.editor-shell[data-book=open] .journal-spread::after { display: none !important; }
+  body.editor-shell[data-book=open] .mobile-page-switcher { display: flex !important; }
+  body.editor-shell[data-book=open] .journal-spread > .ribbon-marker { left: calc(var(--frame) + 3px) !important; }
+  body.editor-shell[data-book=open] .journal-spread .paper-page > .paper-header {
+    flex: none;
+    margin-bottom: 3px !important;
+    padding-bottom: 3px !important;
+  }
+  body.editor-shell[data-book=open] .journal-spread .paper-header .eyebrow,
+  body.editor-shell[data-book=open] .daily-prompt__label { display: none !important; }
+  body.editor-shell[data-book=open] .journal-spread .page-meta { margin-bottom: 4px; }
+  body.editor-shell[data-book=open] .journal-spread .daily-prompt:not([hidden]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 14px;
+    margin: 0 0 4px;
+  }
+  body.editor-shell[data-book=open] .journal-spread .daily-prompt__actions { flex: none; }
+  body.editor-shell[data-book=open] .journal-spread > .daily-stamp {
+    transform-origin: top right;
+    scale: .76;
+  }
+  body.editor-shell .action-toast.is-hint {
+    left: auto !important;
+    right: calc(16px + env(safe-area-inset-right)) !important;
+    max-width: min(338px, 45vw);
+    transform: none !important;
+  }
+}
+
+/* Native keyboards may shrink only the visual viewport. Reserve the covered
+   part inside the scrolling paper, keeping the notebook and its binding still. */
+@media screen and (pointer: coarse) and (max-width: 1100px) {
+  body.editor-shell.is-writing .journal-spread .paper-page--left > .field.grow {
+    margin-bottom: var(--keyboard-overlap, 0px) !important;
+  }
+  body.editor-shell.is-writing .action-toast.is-hint,
+  body.editor-shell[data-book=open].is-writing.is-compact-writing .document-footer:not(:has([data-state=error])) {
+    display: none !important;
+  }
+  body.editor-shell[data-book=open].is-writing.is-short-writing .document-chrome .topbar {
+    display: none !important;
+  }
+}
+
+/* The cover's foil follows the trim of the actual book, including its opening double. */
+body .closed-cover {
+  container-type: inline-size;
+  --foil: #efdcad;
+  --foil-label: #fff1d1;
+  --deboss: 0 -1px 1px #130e0799, 0 1px 0 #fff2cf20;
+}
+body[data-foil=ink] .closed-cover {
+  --foil: #302818;
+  --foil-label: #231e14;
+  --deboss: 0 1px 1px #fff9e066;
+}
+body .closed-cover .closed-cover__stamp {
+  width: clamp(30px, 12.5cqw, 58px) !important;
+  height: auto !important;
+  transform: none;
+  color: var(--foil) !important;
+  filter: drop-shadow(0 1px 1px #1d160d33);
+  border: 0;
+  box-shadow: none;
+}
+.closed-cover__stamp svg { width: 100%; height: auto; }
+body .closed-cover .closed-cover__label {
+  top: 77% !important;
+  gap: clamp(4px, 2cqw, 11px) !important;
+  color: var(--foil);
+  text-shadow: var(--deboss);
+  font: 500 clamp(10px, 3.45cqw, 15px)/1.35 Georgia, "Times New Roman", serif;
+  text-transform: uppercase;
+  letter-spacing: .22em;
+}
+body .closed-cover .closed-cover__label strong {
+  margin-inline-start: -.04em;
+  color: inherit;
+  font: 500 clamp(24px, 10.5cqw, 48px)/1.18 "Songti SC", STSong, "Noto Serif CJK SC", serif !important;
+  text-shadow: inherit !important;
+  letter-spacing: .22em !important;
+}
+body .closed-cover .closed-cover__label small {
+  display: flex;
+  align-items: center;
+  gap: .65em;
+  margin-top: clamp(6px, 4cqw, 22px);
+  padding: 0 !important;
+  font: 500 clamp(12px, 4cqw, 15px)/1.6 var(--font-ui);
+  letter-spacing: .09em;
+  color: var(--foil-label) !important;
+  background: none !important;
+  border: 0;
+  box-shadow: none;
+}
+.closed-cover__label small svg { width: 1.35em; height: 1.35em; }
+@media (hover:hover) and (prefers-reduced-motion:no-preference) {
+  .closed-cover__label small svg { transition: translate .25s ease; }
+  .closed-cover:hover .closed-cover__label small svg { translate: 4px; }
+}
+
+/* The two navigation segments stay neutral. The writing instrument has its own ink. */
+body.editor-shell #toolDock .tool-dock__tools.seg-host > .seg-pill {
+  background: #315846 !important;
+  box-shadow: 0 1px 3px #243b2c30 !important;
+}
+body.editor-shell #toolDock .tool-dock__tools.seg-host > button[aria-pressed=true],
+body.editor-shell #toolDock .tool-dock__tools.seg-host > button[aria-pressed=true] svg {
+  color: white !important;
+  opacity: 1;
+}
+body.editor-shell .context-tools > .editor-toolbar,
+body.editor-shell #toolDock .tool-dock__ink {
+  background: #fcfcf9 !important;
+  border-radius: 12px !important;
+  box-shadow: 0 3px 9px #25352412, 0 1px 2px #25352408 !important;
+}
+@media screen and (min-width:721px) and (max-width:1199px) {
+  body.editor-shell .document-chrome .context-tools > .editor-toolbar { top: calc(100% + 10px) !important; }
+}
+@media screen and (max-width:1100px) {
+  /* The pen palette wraps as pens and swatches change. Its measured height
+     is independent of the paper, so moving the sheet cannot resize the tray. */
+  body.editor-shell[data-book=open]:not([data-tool=type]) .view-stage { padding-top: var(--ink-room, 0px) !important; }
+  body.editor-shell[data-book=open].is-writing[data-tool=type] .view-stage { padding-top: 54px !important; }
+
+}
+@media screen and (max-width:720px) {
+  body.editor-shell .context-tools > .editor-toolbar,
+  body.editor-shell #toolDock .tool-dock__ink {
+    top: calc(100% + 5px) !important;
+    left: max(8px, env(safe-area-inset-left)) !important;
+    right: max(8px, env(safe-area-inset-right)) !important;
+  }
+}
+
+/* Keep writing actions on the page visually lighter than the text. */
+body.editor-shell .journal-spread .paper-page #dailyPrompt .daily-prompt__actions {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+body.editor-shell .journal-spread .paper-page #dailyPrompt .daily-prompt__actions > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 9px !important;
+  min-height: 36px !important;
+  border: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+  color: #465e52 !important;
+  border-radius: 8px !important;
+  white-space: nowrap;
+  font: 500 13px/1.3 var(--font-ui) !important;
+}
+body.editor-shell .journal-spread .paper-page #dailyPrompt .daily-prompt__actions > button[hidden] { display:none !important; }
+body.editor-shell .journal-spread .paper-page #dailyPrompt .daily-prompt__actions > #useDailyPromptButton {
+  color: #284c3b !important;
+  background: #dce9df !important;
+  font-weight: 600 !important;
+  padding-inline: 12px !important;
+}
+#nextDailyPromptButton svg { width: 15px; height: 15px; }
+@media (hover:hover) {
+  body.editor-shell .journal-spread .paper-page #dailyPrompt .daily-prompt__actions > button:hover { background: #d0e0d4 !important; }
+}
+@media (pointer:coarse) {
+  body.editor-shell .journal-spread .paper-page #dailyPrompt .daily-prompt__actions > button { min-height: 44px !important; }
+  body.editor-shell #notebookSidebar :is(.library-nav > *, .sidebar-footer > button, .date-browser > summary) { min-height: 44px !important; }
+}
+@media screen and (max-width:360px) {
+  body.editor-shell .journal-spread .paper-page #dailyPrompt .daily-prompt__actions > button { padding-inline: 5px !important; }
+}
+body.editor-shell #notebookSidebar #returnToNotebook {
+  background: #dfebe3 !important;
+  color: #244936 !important;
+  font-weight: 600 !important;
+}
+body.editor-shell #notebookSidebar .library-nav { gap: 3px; }
+body.editor-shell #notebookSidebar #sidebarSupportLink {
+  color: #596960;
+  background: transparent;
+  border-radius: 7px;
+}
+body.editor-shell #notebookSidebar #sidebarSupportLink small { color: #637169 !important; font-size: 12px; }
+body.editor-shell #sidebarSupportLink svg { color: #82624e; }
+@media (hover:hover) {
+  body.editor-shell #notebookSidebar #sidebarSupportLink:hover { background: #e8efea; }
+}
+
+.closed-cover .closed-cover__label > span { letter-spacing: .2em !important; }
+@media screen and (max-width: 559px) {
+  /* Keep the whole swatch row together below the four pens and line widths. */
+  body.editor-shell[data-tool=pen] #toolDock .tool-dock__ink { column-gap: 5px !important; padding-inline: 5px !important; }
+  body.editor-shell[data-tool=pen] #toolDock .tool-group:has(.tool-swatch) {
+    order: 1; flex-basis: 100%; justify-content: center; gap: clamp(8px, 3.6vw, 20px);
+    padding-block: 4px 3px;
+  }
+}
+@media screen and (max-width: 351px) {
+  body.editor-shell[data-tool=pen] #toolDock :is(.tool-pens,.tool-group:has(.tool-size)) { gap: 2px; }
+  body.editor-shell[data-tool=pen] #toolDock .tool-dock__ink { column-gap: 3px !important; }
+}
+/* Same position and hierarchy in every drawer. Labels stay clear of the checkmark. */
+body.editor-shell #rightDock, body.editor-shell #rightDock .right-dock__header {
+  background: #fcfbf7 !important;
+}
+body.editor-shell #rightDock .right-dock__header h2 { color: #273c31; }
+body.editor-shell #rightDock .day-page-shelf { margin: 0 0 12px; }
+body.editor-shell #rightDock .day-page-shelf__item {
+  grid-template-columns: max-content max-content;
+  min-height: 44px;
+  padding-inline: 10px;
+  gap: 8px;
+  border-radius: 9px;
+  border-color: #d9dfd9;
+  background: #fffefa;
+  color: #42554b;
+}
+body.editor-shell #rightDock .day-page-shelf__item.is-active {
+  color: #fff;
+  border-color: #315846;
+  background: #315846;
+}
+body.editor-shell #rightDock .day-page-shelf__item > span {
+  padding-inline: 4px;
+  width: auto;
+  height: 24px;
+  font: 500 13px/1.35 var(--font-ui);
+  background: #ffffff1f;
+  color: inherit;
+}
+body.editor-shell #rightDock .day-page-shelf__item strong { color: inherit; font: 500 14px/1.4 var(--font-ui); }
+body.editor-shell #rightDock #modeLibrary { margin-top: 0 !important; gap: 8px !important; }
+body.editor-shell #rightDock .template-series-heading { margin: 0 !important; padding: 0 !important; }
+body.editor-shell #rightDock .template-series-heading--second { margin-top: 8px !important; padding-top: 14px !important; }
+body.editor-shell #rightDock .template-series-heading p,
+body.editor-shell #rightDock .day-page-shelf__heading strong,
+body.editor-shell #rightDock .settings-group > summary span {
+  border: 0;
+  padding: 0;
+  font: 600 14px/1.45 var(--font-ui) !important;
+  color: #33483c !important;
+}
+body.editor-shell #rightDock :is(.theme-preset, .layout-option) {
+  background: #fffefa !important;
+  border-color: #dfe3dc !important;
+  border-radius: 10px !important;
+}
+body.editor-shell #rightDock :is(.theme-preset, .layout-option).is-active {
+  border-color: #6e917e !important;
+  background: #eaf2eb !important;
+}
+body.editor-shell #rightDock :is(.theme-preset, .layout-option__copy) strong {
+  font: 600 15px/1.5 var(--font-ui) !important;
+  color: #263f32;
+}
+body.editor-shell #rightDock :is(.theme-preset, .layout-option__copy, .settings-group > summary, .theme-preview) small,
+body.editor-shell #rightDock :is(.template-series-heading > span, #dayPageShelfMeta, .day-page-shelf__empty) {
+  color: #59695f !important;
+  font: 400 13px/1.5 var(--font-ui) !important;
+}
+body.editor-shell #rightDock .theme-preset { padding: 10px 42px 10px 12px; gap: 12px; }
+body.editor-shell #rightDock .theme-preset > svg {
+  width: 18px; height: 18px;
+  top: calc(50% - 9px);
+  right: 14px;
+  background: #315846;
+}
+body.editor-shell #rightDock :is(.theme-presets legend, .appearance-fine-tune, .settings-field > span) {
+  font: 500 13px/1.45 var(--font-ui) !important;
+  color: #47584e;
+}
+body.editor-shell #rightDock .settings-group select {
+  min-height: 44px;
+  border-radius: 8px !important;
+  background-color: #fffefa !important;
+  font-size: 14px !important;
+}
+@media (pointer: coarse) {
+  body.editor-shell #rightDock .settings-group select { font-size: 16px !important; }
+}
+@media (max-width: 380px) {
+  body.editor-shell #rightDock .appearance-settings { grid-template-columns: minmax(0, 1fr); }
+}
+@media (hover:hover) {
+  body.editor-shell #rightDock :is(.theme-preset, .layout-option, .day-page-shelf__item):hover { border-color: #627f6e !important; }
+}
+
+body.editor-shell #rightDock .appearance-settings .settings-field:has(#paperToneSelect) { grid-column: 1 / -1; }
+body.editor-shell #rightDock .appearance-settings .custom-cover-field { grid-column: 1 / -1; }
+
+/* Preserve the chosen colour under the travel cover's fabric grain. */
+body[data-cover=custom][data-cover-style=tn] .closed-cover { background-blend-mode: color, soft-light !important; }
+@media screen and (min-width: 560px) and (max-width: 615px) {
+  body.editor-shell[data-tool=pen] #toolDock .tool-dock__ink { column-gap: 6px !important; padding-inline: 4px !important; }
+  body.editor-shell[data-tool=pen] #toolDock .tool-pens { gap: 4px; }
+}
+@media screen and (max-height: 450px) and (max-width: 1100px) and (min-aspect-ratio: 5/4) {
+  body.editor-shell[data-book=open]:not([data-tool=type]) .document-footer .spread-nav { display: none !important; }
+  body.editor-shell[data-book=open]:not([data-tool=type]) .document-footer { justify-content: flex-end !important; }
+}

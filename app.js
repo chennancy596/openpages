@@ -247,7 +247,7 @@ const MODE_COPY = {
     showTags: true,
     showToolbar: true,
     focusLabel: "",
-    tagPlaceholder: "添加页签，例如：旅行、学习、情绪",
+    tagPlaceholder: "例如旅行、学习",
     prompts: [
       ["记一刻", "今天最想记住的一刻是："],
       ["感谢", "此刻我正在感谢："],
@@ -278,7 +278,7 @@ const MODE_COPY = {
     showTags: false,
     showToolbar: false,
     focusLabel: "本周主线",
-    tagPlaceholder: "添加本周主题，例如：工作、学习、休息",
+    tagPlaceholder: "例如工作、休息",
     prompts: [],
   },
   memory: {
@@ -292,7 +292,7 @@ const MODE_COPY = {
     showTags: true,
     showToolbar: true,
     focusLabel: "本页主题",
-    tagPlaceholder: "添加场景页签，例如：旅行、展览、咖啡馆",
+    tagPlaceholder: "例如展览、咖啡馆",
     prompts: [
       ["地点", "这一页发生在："],
       ["感官", "当时记住的声音、气味或触感："],
@@ -327,7 +327,7 @@ const MODE_COPY = {
     showTags: false,
     showToolbar: false,
     focusLabel: "本月主题",
-    tagPlaceholder: "添加月份页签，例如：工作、旅行、恢复",
+    tagPlaceholder: "例如工作、旅行",
     prompts: [],
   },
   reading: {
@@ -341,7 +341,7 @@ const MODE_COPY = {
     showTags: true,
     showToolbar: true,
     focusLabel: "阅读主题",
-    tagPlaceholder: "添加阅读页签，例如：小说、设计、历史",
+    tagPlaceholder: "例如小说、设计",
     prompts: [
       ["摘句", "想留下的一句话："],
       ["联想", "它让我想到："],
@@ -359,7 +359,7 @@ const MODE_COPY = {
     showTags: true,
     showToolbar: true,
     focusLabel: "目的地",
-    tagPlaceholder: "添加旅途页签，例如：京都、海边、独自旅行",
+    tagPlaceholder: "例如京都、海边",
     prompts: [
       ["路线", "今天走过的路线："],
       ["偶遇", "计划之外遇见了："],
@@ -418,6 +418,7 @@ const PAGE_GROUP_FIELDS = [
   "tags",
   "fragments",
   "bullets",
+  "drafts",
   "photos",
   "metrics",
   "stamp",
@@ -601,6 +602,8 @@ const elements = {
   searchInput: $("#searchInput"),
   searchResults: $("#searchResults"),
   reviewSummary: $("#reviewSummary"),
+  reviewFilters: $("#reviewFilters"),
+  reviewFilterToggle: $("#reviewFilterToggle"),
   reviewTypeFilter: $("#reviewTypeFilter"),
   reviewTagFilter: $("#reviewTagFilter"),
   reviewStartDate: $("#reviewStartDate"),
@@ -636,6 +639,10 @@ const elements = {
 let state = loadState();
 let knownStoredRevision = readStoredRevision();
 const dirtyEntryKeys = new Set();
+// Track field edits only until the journal write succeeds. Drafts themselves live in the
+// page group, never in a second store shared between notebooks.
+const pendingDraftEdits = new Map();
+let draftConflict = false;
 let selectedStickerId = null;
 let drawMode = "pen";
 let drawActive = false;
@@ -673,9 +680,15 @@ function parseDate(key) {
   return new Date(year, month - 1, day);
 }
 
+function isDayMap(entries) {
+  return !!entries && typeof entries === "object" && !Array.isArray(entries);
+}
+
 function normalizeState(saved) {
   saved.customTemplates = saved.customTemplates || [];
-  saved.entries = saved.entries || {};
+  // Older imports could store [] here. Array properties keyed by dates
+  // disappear in JSON, causing every subsequent edit to vanish on reload.
+  if (!isDayMap(saved.entries)) saved.entries = {};
   saved.selectedDate = saved.selectedDate || todayKey();
   saved.calendarFocusDate = saved.calendarFocusDate || saved.selectedDate;
   saved.health = saved.health || { summaries: {}, source: "", connection: null };
@@ -727,7 +740,10 @@ function loadState() {
   try {
     raw = localStorage.getItem(STORAGE_KEY);
     const saved = JSON.parse(raw || "null");
-    if (saved && saved.version === 1) return normalizeState(saved);
+    if (saved && saved.version === 1) {
+      if (saved.entries != null && !isDayMap(saved.entries)) preserveUnreadableState(raw);
+      return normalizeState(saved);
+    }
     if (saved) preserveUnreadableState(raw);
   } catch {
     preserveUnreadableState(raw);
@@ -983,6 +999,10 @@ function persistState() {
   autoSaveVersionBeforeEdit();
   syncCurrentPageGroup();
   dirtyEntryKeys.add(state.selectedDate);
+  scheduleStateWrite();
+}
+
+function scheduleStateWrite() {
   hasPendingChanges = true;
   setSaveState("saving");
   clearTimeout(saveTimer);
@@ -1007,6 +1027,65 @@ function readStoredRevision() {
   }
 }
 
+// A draft-only edit must not replace a newer body or a different input written in
+// another window. Match spreads by id, as pages can be added or deleted elsewhere.
+function mergeWindowDrafts(date, local, remote, draftOnly) {
+  if (!local || !remote) return local || remote;
+  normalizeEntry(remote, date);
+  normalizeEntry(local, date);
+  const target = draftOnly ? remote : local;
+  const selectedId = local.pageGroups[local.activePageGroup].id;
+  for (const group of local.pageGroups) {
+    const changes = pendingDraftEdits.get(date + ":" + group.id);
+    const incoming = remote.pageGroups.find(other => other.id === group.id);
+    if (!incoming) {
+      if (draftOnly && changes && hasEntryDrafts(group)) {
+        // The other window deleted the spread or started with a different blank page.
+        // Retain just the new draft, never revive deleted writing.
+        const fresh = { ...createEntry(date), mode: group.mode, drafts: group.drafts };
+        target.pageGroups.push(capturePageGroup(fresh, group));
+      }
+      continue;
+    }
+    const merged = { ...incoming.drafts };
+    const conflicts = {};
+    for (const field of changes?.fields || []) {
+      const ours = group.drafts[field];
+      const theirs = merged[field];
+      if (theirs && theirs !== ours && theirs !== changes.base[field]) {
+        conflicts[field] = theirs;
+        if (field === "bullet") conflicts.bulletType = merged.bulletType;
+      }
+      if (ours) merged[field] = ours;
+      else delete merged[field];
+      if (field === "bullet") {
+        if (ours) merged.bulletType = group.drafts.bulletType;
+        else delete merged.bulletType;
+      }
+    }
+    if (hasEntryDrafts({ drafts: conflicts })) {
+      const copy = { ...createEntry(date), mode: group.mode, drafts: conflicts, title: "另一个窗口的草稿" };
+      target.pageGroups.push(capturePageGroup(copy));
+      draftConflict = true;
+    }
+    (draftOnly ? incoming : group).drafts = merged;
+  }
+  if (draftOnly) {
+    const index = target.pageGroups.findIndex(group => group.id === selectedId);
+    if (index !== -1) target.activePageGroup = index;
+    applyPageGroup(target, target.pageGroups[target.activePageGroup], date);
+  } else {
+    // A different window may have added a spread after this one opened.
+    for (const other of remote.pageGroups) {
+      if (!hasEntryDrafts(other) || target.pageGroups.some(group => group.id === other.id)) continue;
+      if (state.trash.some(item => item.date === date && trashedGroups(item).some(group => group.id === other.id))) continue;
+      target.pageGroups.push(other);
+    }
+    target.drafts = { ...target.pageGroups[target.activePageGroup].drafts };
+  }
+  return target;
+}
+
 // Another window (tab, installed PWA) of the same origin saved the journal.
 // This window adopts the stored journal but keeps the pages it has unsaved edits for,
 // so neither window silently overwrites what the other wrote.
@@ -1016,8 +1095,11 @@ function adoptExternalState(saved, refs, { keepEdited = false } = {}) {
   const key = state.selectedDate;
   const localEntry = state.entries[key];
   if (keepEdited) {
-    new Set([...dirtyEntryKeys, key]).forEach((dirtyKey) => {
-      if (state.entries[dirtyKey]) saved.entries[dirtyKey] = state.entries[dirtyKey];
+    const draftDates = new Set([...pendingDraftEdits.values()].map(edit => edit.date));
+    new Set([...dirtyEntryKeys, ...draftDates, key]).forEach((dirtyKey) => {
+      if (!state.entries[dirtyKey]) return;
+      const draftOnly = draftDates.has(dirtyKey) && !dirtyEntryKeys.has(dirtyKey);
+      saved.entries[dirtyKey] = mergeWindowDrafts(dirtyKey, state.entries[dirtyKey], saved.entries[dirtyKey], draftOnly);
     });
     const remoteTrash = new Set(saved.trash.map((item) => item.id));
     saved.trash = [...saved.trash, ...state.trash.filter((item) => !remoteTrash.has(item.id))];
@@ -1035,9 +1117,10 @@ function adoptExternalState(saved, refs, { keepEdited = false } = {}) {
   saved.unlockedPacks = [...new Set([...(saved.unlockedPacks || []), ...(state.unlockedPacks || [])])];
   if (keepEdited && state.ribbon) saved.ribbon = state.ribbon;
   if (keepEdited && state.binding) saved.binding = state.binding;
-  const currentPageChanged = !keepEdited
+  const currentPageChanged = localEntry !== saved.entries[key]
     && JSON.stringify(localEntry?.pageGroups || null) !== JSON.stringify(saved.entries[key]?.pageGroups || null);
   state = saved;
+  if (keepEdited && !currentPageChanged && state.entries[key]) restoreEntryDrafts(state.entries[key]);
   knownStoredRevision = saved.lastSavedAt || null;
   storedMediaRefs = refs;
   return currentPageChanged;
@@ -1046,7 +1129,7 @@ function adoptExternalState(saved, refs, { keepEdited = false } = {}) {
 function parseStoredJournal(raw) {
   try {
     const saved = JSON.parse(raw || "null");
-    return saved && saved.version === 1 && saved.entries && typeof saved.entries === "object" ? saved : null;
+    return saved?.version === 1 && isDayMap(saved.entries) ? saved : null;
   } catch {
     return null;
   }
@@ -1077,7 +1160,10 @@ async function syncExternalState(raw) {
     renderRibbon();
   }
   // Edits still pending here are written on top of the adopted journal.
-  if (editing) persistState();
+  if (editing) {
+    if (pendingDraftEdits.size) scheduleStateWrite();
+    else persistState();
+  }
   applyGlobalSettings();
   if (currentPageChanged) {
     loadEntryIntoForm();
@@ -1104,7 +1190,7 @@ function checkStoredRevision() {
   }
 }
 
-function flushState() {
+function flushState(manual = false) {
   clearTimeout(saveTimer);
   try {
     const storedRevision = readStoredRevision();
@@ -1114,8 +1200,11 @@ function flushState() {
     if (stored) {
       // Another window saved since this one last read storage. Merge first so its pages survive;
       // their media stays as references, which the serializer writes back unchanged.
-      adoptExternalState(stored, collectMediaRefs(stored), { keepEdited: true });
+      const media = collectMediaRefs(stored);
+      const pageChanged = adoptExternalState(stored, media, { keepEdited: true });
+      if (pageChanged) loadEntryIntoForm();
       resolveMediaInto(state).then(() => {
+        if (pageChanged && media.size && stored === state) loadEntryIntoForm();
         renderCalendar();
         scheduleStats();
         renderTrash();
@@ -1136,9 +1225,15 @@ function flushState() {
     state.lastSavedAt = savedAt;
     knownStoredRevision = savedAt;
     dirtyEntryKeys.clear();
+    pendingDraftEdits.clear();
     storedMediaRefs = payload.refs;
     hasPendingChanges = false;
     setSaveState("saved");
+    if (draftConflict) notify("两处同时编辑，另一份草稿已保存在同日续页");
+    else if (manual === true) notify(hasEntryDrafts(state.entries[state.selectedDate])
+      ? "已保存到本机，输入框里的草稿还没有添加"
+      : "全部改动已保存到本机");
+    draftConflict = false;
     scheduleMediaCleanup();
     return true;
   } catch (error) {
@@ -1158,6 +1253,8 @@ function setSaveState(stateName) {
     error: { text: "保存失败 · 未写入" },
   }[stateName] || { text: "等待记录" };
   elements.saveState.dataset.state = stateName;
+  elements.saveState.dataset.short = { saving: "存入中", saved: "已存", error: "未存" }[stateName] || "本机";
+  elements.saveDetails?.querySelector("summary")?.setAttribute("aria-label", config.text + "，查看保存详情");
   elements.saveState.textContent = config.text;
   elements.saveState.setAttribute("aria-label", config.text);
   elements.saveState.title = config.text;
@@ -1168,15 +1265,13 @@ function setSaveState(stateName) {
   }
   if (elements.saveDetailsNote) elements.saveDetailsNote.textContent = stateName === "error"
     ? "最新改动尚未写入本机。请重试或导出备份，暂时不要关闭页面。"
-    : "清除浏览器数据会移除本机记录。备份文件可另行保留。";
+    : "清除浏览器数据会移除本机记录。整本备份包含未提交的草稿，请妥善保管。";
 }
 
 function saveNow() {
   settlePageTurn();
   syncEntryFromForm();
-  const saved = flushState();
-  if (saved) notify("全部改动已保存到本机");
-  return saved;
+  return flushState(true);
 }
 
 function handleSaveShortcut(event) {
@@ -1194,6 +1289,8 @@ function handleBeforeUnload(event) {
 function scheduleToastHide(delay) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
+    // Passive hints wait until the phone keyboard closes. Save errors and undo actions stay live.
+    if (elements.actionToast.matches(".is-hint") && elements.body.classList.contains("is-writing") && isTouchNotebook()) return;
     // An action toast stays while the pointer or keyboard focus is on it.
     if (elements.actionToast.matches(".has-action:is(:hover, :focus-within)")) return scheduleToastHide(1500);
     elements.actionToast.classList.remove("is-visible", "has-action");
@@ -1203,7 +1300,7 @@ function scheduleToastHide(delay) {
 // `action` adds one button (e.g. 撤销) and keeps the toast up long enough to reach it.
 function notify(message, action = null) {
   if (!elements.actionToast) return;
-  elements.actionToast.classList.remove("is-intro");
+  elements.actionToast.classList.remove("is-hint");
   elements.actionToast.replaceChildren(document.createTextNode(message));
   elements.actionToast.classList.toggle("has-action", Boolean(action));
   if (action) {
@@ -1291,7 +1388,7 @@ const BOOK_TIMELINE = {
 };
 
 function focusEditorAfterOpening() {
-  if (elements.body.dataset.inputMode === "write" && window.matchMedia("(pointer: fine)").matches) {
+  if (elements.body.dataset.inputMode === "write" && !usesWideLeaf() && window.matchMedia("(pointer: fine)").matches) {
     elements.journalEditor.focus({ preventScroll: true });
   }
 }
@@ -1465,8 +1562,20 @@ function scheduleBookPreparation(delay = 700) {
   }, delay);
 }
 
+// An upright cover cannot turn onto a landscape leaf at the same scale.
+// Cross-fade only at this breakpoint, leaving the regular page turns intact.
+function usesWideLeaf() {
+  return window.matchMedia("(min-aspect-ratio: 5/4) and (max-height: 620px) and (max-width: 1100px)").matches;
+}
+
+function fadeWideLeaf() {
+  if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    elements.journalSpread.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: "ease-out" });
+  }
+}
+
 function prepareNotebookOpening() {
-  if (preparedBook || elements.body.dataset.book !== "closed") return;
+  if (preparedBook || elements.body.dataset.book !== "closed" || usesWideLeaf()) return;
   const cover = elements.openCoverButton;
   if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || typeof cover?.animate !== "function") return;
   const closedRect = cover.getBoundingClientRect();
@@ -1536,10 +1645,10 @@ function openNotebook() {
   const cover = elements.openCoverButton;
   const closedRect = cover?.getBoundingClientRect();
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (reduceMotion || !closedRect?.width || typeof cover.animate !== "function") {
+  if (reduceMotion || usesWideLeaf() || !closedRect?.width || typeof cover.animate !== "function") {
     openNotebookWithoutCover();
+    if (!reduceMotion && usesWideLeaf()) fadeWideLeaf();
     focusEditorAfterOpening();
-    introduceSamplePage();
     suggestSupportOnce();
     return;
   }
@@ -1594,7 +1703,6 @@ function finishOpeningOnce(book, beforeFocus) {
     elements.body.classList.add("is-cover-opened");
     elements.body.classList.remove("is-cover-leaving", "is-book-settling");
     focusEditorAfterOpening();
-    introduceSamplePage();
     suggestSupportOnce();
   };
   finish.done = false;
@@ -1615,8 +1723,9 @@ function closeNotebook() {
     cover?.focus({ preventScroll: true });
     scheduleBookPreparation();
   };
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || typeof cover?.animate !== "function") {
+  if (usesWideLeaf() || window.matchMedia("(prefers-reduced-motion: reduce)").matches || typeof cover?.animate !== "function") {
     showClosed();
+    if (usesWideLeaf()) fadeWideLeaf();
     return;
   }
 
@@ -1703,6 +1812,7 @@ function createEntry(key) {
     tags: [],
     fragments: [],
     bullets: [],
+    drafts: {},
     photos: [],
     metrics: { energy: 3, stress: 2, sleep: 7 },
     stamp: "",
@@ -1728,6 +1838,7 @@ function normalizeEntry(entry, key) {
   if (!Array.isArray(entry.tags)) entry.tags = [];
   if (!Array.isArray(entry.fragments)) entry.fragments = [];
   if (!Array.isArray(entry.bullets)) entry.bullets = [];
+  if (!entry.drafts || typeof entry.drafts !== "object" || Array.isArray(entry.drafts)) entry.drafts = {};
   if (!Array.isArray(entry.photos)) entry.photos = [];
   // A media reference stands in for strokes until it is loaded from IndexedDB.
   if (!Array.isArray(entry.strokes) && !isMediaRef(entry.strokes)) entry.strokes = [];
@@ -1852,6 +1963,7 @@ function ensurePageGroups(entry, key) {
   entry.pageGroups.forEach((group) => {
     if (!group.id) group.id = crypto.randomUUID();
     if (!group.createdAt) group.createdAt = new Date().toISOString();
+    if (!group.drafts || typeof group.drafts !== "object" || Array.isArray(group.drafts)) group.drafts = {};
     const fresh = createEntry(key);
     PAGE_GROUP_FIELDS.forEach((field) => {
       if (group[field] === undefined) group[field] = clonePageValue(fresh[field]);
@@ -1957,8 +2069,16 @@ function renderTopDate() {
   const year = key.slice(0, 4) === todayKey().slice(0, 4) ? "" : `${date.getFullYear()}年`;
   let text = `${year}${date.getMonth() + 1}月${date.getDate()}日 ${WEEKDAY_NAMES[date.getDay()].replace("星期", "周")}`;
   if (scope === "month") text = `${date.getFullYear()}年${date.getMonth() + 1}月`;
-  if (scope === "week") text = `${year}${weekRangeText(calendarStorageKey("week", key))}`;
+  const weekStart = scope === "week" ? calendarStorageKey("week", key) : null;
+  if (weekStart) text = `${year}${weekRangeText(weekStart)}`;
   elements.topDateText.textContent = text;
+  // The full date remains available in the native picker and on the paper.
+  const month = date.getMonth() + 1;
+  const compact = weekStart ? `${Number(weekStart.slice(5, 7))}/${Number(weekStart.slice(8))}起` :
+    scope === "month" ? `${date.getFullYear()}/${month}` : `${month}/${date.getDate()}`;
+  elements.topDateText.dataset.compact = compact;
+  elements.topDateText.dataset.short = scope === "day" ? `${month}月${date.getDate()}日` : compact;
+  elements.topDateText.title = text;
   if (elements.todayButton) {
     const scale = scope === "month" ? "month" : scope === "week" ? "week" : "day";
     const onToday = calendarStorageKey(scale, key) === calendarStorageKey(scale, todayKey());
@@ -2004,6 +2124,7 @@ function setView(view) {
 
 function loadEntryIntoForm() {
   const entry = currentEntry();
+  restoreEntryDrafts(entry);
   const focusedDate = calendarFocusKey();
   elements.datePicker.value = focusedDate;
   elements.topDatePicker.value = focusedDate;
@@ -2297,12 +2418,78 @@ function migrateOpenTasks() {
   persistState();
 }
 
-function positionSticker(button, sticker, moving = false) {
+// Measure the rotated border box, without overwriting the preferred size when
+// the notebook temporarily gets shorter (e.g. rotating a phone).
+function stickerFootprint(width, height, sticker, paperWidth, paperHeight) {
+  const angle = (Number(sticker.rotate) || 0) * Math.PI / 180;
+  const cos = Math.abs(Math.cos(angle)), sin = Math.abs(Math.sin(angle));
+  const w = width * cos + height * sin, h = width * sin + height * cos;
+  const limit = Math.min(1.8, Math.max(1, paperWidth - 12) / w, Math.max(1, paperHeight - 12) / h);
+  const scale = Math.min(limit, clamp(Number(sticker.scale) || 1, 0.6, 1.8));
+  return { w: w * scale, h: h * scale, scale, limit };
+}
+
+// Only taps need automatic placement. Search near the usual insertion point,
+// favouring space between items and using least overlap on a crowded page.
+function stickerSpot(width, height, box, occupied, preferredY) {
+  const minX = box.w / 2 + 6, minY = box.h / 2 + 6;
+  const maxX = width - minX, maxY = height - minY;
+  // With room for just two columns, leave the other one free for a second photo.
+  const twoColumns = width >= box.w * 2 + 22 && width < box.w * 3 + 24;
+  const startX = twoColumns ? width / 4 : width / 2;
+  const startY = clamp(preferredY, minY, maxY);
+  let best;
+  function consider(x, y) {
+    const left = x - box.w / 2 - 5, top = y - box.h / 2 - 5;
+    let overlap = 0, covered = 0;
+    for (const rect of occupied) {
+      const w = Math.min(rect.right, left + box.w + 10) - Math.max(rect.left, left);
+      const h = Math.min(rect.bottom, top + box.h + 10) - Math.max(rect.top, top);
+      if (w <= 0 || h <= 0) continue;
+      if (rect.control) covered += w * h;
+      else overlap += w * h;
+    }
+    const distance = Math.hypot(startX - x, startY - y);
+    if (!best || overlap < best.overlap || (overlap === best.overlap &&
+        (covered < best.covered || (covered === best.covered && distance < best.distance)))) {
+      best = { x, y, overlap, covered, distance };
+    }
+  }
+  consider(startX, startY);
+  if (!best.overlap && !best.covered) return best;
+  // Include the edges even when the gutter between two photos is very narrow.
+  for (let col = 0; col <= 16; col++) {
+    for (let row = 0; row <= 20; row++) {
+      consider(minX + (maxX - minX) * col / 16, minY + (maxY - minY) * row / 20);
+    }
+  }
+  return best;
+}
+
+function positionSticker(button, sticker, moving = false, automatic = false) {
   const layer = elements.stickerLayer;
   const w = layer.clientWidth, h = layer.clientHeight;
   if (!w || !h) return;
   const both = [".paper-page--left", ".paper-page--right"].every((sel) =>
     elements.journalSpread.querySelector(sel)?.getClientRects().length);
+  const box = stickerFootprint(button.offsetWidth, button.offsetHeight, sticker, w, h);
+  button.style.scale = String(box.scale);
+  button.dataset.maxScale = String(box.limit);
+  if (automatic) {
+    const origin = layer.getBoundingClientRect();
+    const controls = $$(".journal-spread .paper-header, #entryContext, #dailyPrompt, #dailyStampButton, .document-footer .spread-nav, .document-footer .save-controls");
+    const occupied = [...layer.children, ...controls]
+      .filter(node => node !== button && node.getClientRects().length)
+      .map(node => {
+        const rect = node.getBoundingClientRect();
+        return { control: node.parentElement !== layer, left: rect.left - origin.left, right: rect.right - origin.left,
+          top: rect.top - origin.top, bottom: rect.bottom - origin.top };
+      });
+    if (both) occupied.push({ left: w / 2 - 8, right: w / 2 + 8, top: 0, bottom: h });
+    const spot = stickerSpot(w, h, box, occupied, h * 0.58);
+    sticker.x = spot.x - button.offsetWidth / 2;
+    sticker.y = spot.y - button.offsetHeight / 2;
+  }
   const side = both ? (sticker.x + button.offsetWidth / 2 < w / 2 ? "left" : "right")
     : elements.journalSpread.dataset.mobilePage === "ink" ? "right" : "left";
   const width = both ? w / 2 : w;
@@ -2315,15 +2502,49 @@ function positionSticker(button, sticker, moving = false) {
     button.style.display = "none";
     return;
   }
-  const padX = Math.max(5, button.offsetWidth * (Number(button.style.scale) - 1) / 2 + 5);
-  const padY = Math.max(5, button.offsetHeight * (Number(button.style.scale) - 1) / 2 + 5);
+  const padX = (box.w - button.offsetWidth) / 2 + 6;
+  const padY = (box.h - button.offsetHeight) / 2 + 6;
   const x = width * sticker.rx + (both && sticker.side === "right" ? width : 0);
   button.style.left = clamp(x - button.offsetWidth / 2, padX, w - button.offsetWidth - padX) + "px";
   button.style.top = clamp(h * sticker.ry - button.offsetHeight / 2, padY, h - button.offsetHeight - padY) + "px";
 }
 
 function updateStickerTools() {
-  $("#cutoutTools").hidden = !elements.stickerLayer.querySelector(".is-selected")?.getClientRects().length;
+  const tools = $("#cutoutTools"), selected = elements.stickerLayer.querySelector(".is-selected");
+  tools.hidden = !selected?.getClientRects().length;
+  elements.deleteStickerButton.hidden = tools.hidden;
+  elements.stickerLayer.classList.toggle("has-selection", !tools.hidden);
+  if (tools.hidden) return;
+  frameSelectedSticker(selected);
+  const scale = Number(selected.style.scale);
+  tools.querySelector('[data-op="-0.15"]').disabled = scale <= 0.6001;
+  tools.querySelector('[data-op="0.15"]').disabled = scale >= Number(selected.dataset.maxScale) - 0.0001;
+  const rect = selected.getBoundingClientRect();
+  const page = elements.stickerLayer.getBoundingClientRect();
+  // Leave room to see and drag a photo while adjusting it. A low phone in
+  // landscape has more space alongside the photo than above it.
+  if (page.height < 380 && page.width >= 480) {
+    tools.dataset.place = rect.right + 138 < window.innerWidth ? "right" : "left";
+    tools.style.top = page.top + 10 + "px";
+  } else if (rect.bottom > window.innerHeight - 155 && rect.top - page.top > 78) {
+    tools.dataset.place = "above";
+    tools.style.top = rect.top - 70 + "px";
+  } else {
+    delete tools.dataset.place;
+    tools.style.top = "";
+  }
+}
+
+// The frame lives on the layer so that the torn edges of tape, the ticket
+// notches and the stamp's own border stay intact when a sticker is selected.
+function frameSelectedSticker(button) {
+  const frame = elements.stickerLayer.style;
+  const scale = Number(button.style.scale);
+  frame.setProperty("--selection-x", button.offsetLeft + button.offsetWidth / 2 + "px");
+  frame.setProperty("--selection-y", button.offsetTop + button.offsetHeight / 2 + "px");
+  frame.setProperty("--selection-w", button.offsetWidth * scale + 10 + "px");
+  frame.setProperty("--selection-h", button.offsetHeight * scale + 10 + "px");
+  frame.setProperty("--selection-angle", button.style.getPropertyValue("--rotate"));
 }
 
 function showBooks() {
@@ -2378,7 +2599,7 @@ function bindJournalExtras() {
       const photo = await compressPhoto(file, true);
       if (key !== pageHistoryKey()) return notify("已换页，请在目标页重新选择照片");
       closeMobilePanel();
-      addSticker("photo", elements.stickerLayer.clientWidth / 2 - 80, Math.min(306, elements.stickerLayer.clientHeight * 0.45), photo);
+      addSticker("photo", undefined, undefined, photo);
     } catch { notify("无法读取照片，请换一张试试"); }
   };
   $("#cutoutTools").onclick = (event) => {
@@ -2389,7 +2610,10 @@ function bindJournalExtras() {
     if (op === "done") selectedStickerId = null;
     else {
       if (op === "rotate") item.rotate = (Number(item.rotate || 0) + 15) % 360;
-      else item.scale = clamp((item.scale || 1) + Number(op), 0.6, 1.8);
+      else {
+        const selected = elements.stickerLayer.querySelector(".is-selected");
+        item.scale = clamp(Number(selected.style.scale) + Number(op), 0.6, Number(selected.dataset.maxScale));
+      }
       persistState();
     }
     renderStickers();
@@ -2403,56 +2627,169 @@ function bindJournalExtras() {
   if (typeof ResizeObserver === "function") new ResizeObserver(() => { if (!dragSticker) renderStickers(); }).observe(elements.stickerLayer);
 }
 
+// CSS decorations use a local sprite (scripts/build-card-stickers.cjs).
+// Never rasterize the editor DOM: it may also contain private, unfinished work.
+function cardDecorations(stickers) {
+  const types = Object.keys(STICKERS);
+  return stickers.flatMap(sticker => {
+    const cell = types.indexOf(sticker.type);
+    if (cell >= 0) return [{ cell, rotate: sticker.rotate }];
+    const item = packItem(sticker.type);
+    // A handwritten travel ticket can carry names and addresses.
+    return item && !item.fields.length ? [{ item, type: sticker.type, rotate: sticker.rotate }] : [];
+  }).slice(0, 6);
+}
+
+async function loadCardArt(stickers) {
+  const sheet = new Image();
+  if (stickers.some(s => s.cell != null)) sheet.src = "./assets/card-stickers.webp";
+  const ready = await Promise.all(stickers.map(async sticker => {
+    const item = sticker.item;
+    const image = item ? packImage(sticker.type, {}, item.w, item.h) : sheet;
+    try { await image.decode(); } catch { return null; }
+    const cell = sticker.cell;
+    const source = item ? [0, 0, image.naturalWidth, image.naturalHeight] :
+      [(cell % 4) * 512, Math.floor(cell / 4) * 384, 512, 384];
+    return { image, source, rotate: Number(sticker.rotate) || 0 };
+  }));
+  return ready.filter(Boolean);
+}
+
+function drawCardArt(ctx, art, fullPage) {
+  if (!art.length) return;
+  const pair = fullPage && art.length === 2;
+  const columns = fullPage ? (art.length <= 2 ? 1 : 2) : art.length;
+  const rows = Math.ceil(art.length / columns);
+  const w = 888 / columns;
+  const h = fullPage ? Math.min(650, 980 / rows) : 194;
+  const top = fullPage ? 730 - rows * h / 2 : 1064;
+  art.forEach(({ image, source, rotate }, i) => {
+    const row = Math.floor(i / columns);
+    const count = Math.min(columns, art.length - row * columns);
+    const x = pair ? (i ? 648 : 432) : 540 + (i % columns - (count - 1) / 2) * w;
+    const y = top + h * (row + 0.5);
+    const scale = Math.min((w - 18) / source[2], (h - 10) / source[3]);
+    const width = source[2] * scale, height = source[3] * scale;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(clamp(rotate, -9, 9) * Math.PI / 180);
+    ctx.shadowColor = "#50432225";
+    ctx.shadowBlur = 14;
+    ctx.shadowOffsetY = 6;
+    ctx.drawImage(image, ...source, -width / 2, -height / 2, width, height);
+    ctx.restore();
+  });
+}
+
+function drawCardInk(ctx, marks, bottom) {
+  if (!marks.length) return;
+  const width = 870, height = bottom - 255;
+  const frame = markFrame(marks, width, height, height);
+  const strokes = marks.filter(stroke => stroke?.p?.length);
+  const sizes = strokes.map(stroke => width * markScale(stroke, frame));
+  // Center the ink itself. A small sketch at the foot of a long sheet should
+  // not end up next to the signature or outside the image.
+  let top = Infinity, end = -Infinity, left = Infinity, right = -Infinity;
+  strokes.forEach((stroke, i) => {
+    for (const [x, y] of stroke.p) {
+      left = Math.min(left, (x - 0.5) * sizes[i]);
+      right = Math.max(right, (x - 0.5) * sizes[i]);
+      top = Math.min(top, y * sizes[i]);
+      end = Math.max(end, y * sizes[i]);
+    }
+  });
+  const zoom = Math.min(3, width / Math.max(1, right - left), height / Math.max(1, end - top));
+  strokes.forEach((stroke, i) => {
+    const size = sizes[i] * zoom;
+    ctx.save();
+    ctx.translate(540 - (size + zoom * (left + right)) / 2, 230 + (height - zoom * (end + top)) / 2);
+    drawMark(ctx, stroke, size);
+    ctx.restore();
+  });
+}
+
 async function exportCurrentDay() {
   syncEntryFromForm();
   const entry = clonePageValue(capturePageGroup(currentEntry()));
   const key = state.selectedDate;
   const canvas = $("#shareCanvas"), ctx = canvas.getContext("2d");
-  const photo = entry.stickers.find((item) => item.type === "photo")?.photo || entry.photos[0]?.src;
+  const photo = entry.stickers.find(item => item.type === "photo")?.photo || entry.photos[0]?.src;
   const text = entry.text || [...moduleTexts(entry.week), ...moduleTexts(entry.modules), entry.focus].filter(Boolean).join("\n");
-  ctx.fillStyle = "#faf7ed";
-  ctx.fillRect(0, 0, 1080, 1440);
-  ctx.fillStyle = "#d7cebc";
-  for (let y = 50; y < 1420; y += 36) for (let x = 50; x < 1050; x += 36) ctx.fillRect(x, y, 2, 2);
-  ctx.fillStyle = "#344b3f";
-  ctx.font = "48px Baskerville,serif";
-  ctx.fillText("开页    OpenPages", 90, 1340);
-  ctx.font = "bold 66px 'Songti SC',serif";
-  ctx.fillText(entry.title || key, 90, 165, 895);
-  let y = 288;
+  const marks = entry.marks?.left?.length ? entry.marks.left : entry.marks?.right || [];
+  const decorations = cardDecorations(entry.stickers);
+  const dialog = $("#shareDialog"), option = $("#cardShowArt"), save = $("#saveCard");
+  const summary = $("#cardSummary");
+  const art = await loadCardArt(decorations);
+  let image;
   if (/^data:image\/(jpeg|png|webp|gif);base64,/.test(photo)) {
-    const image = new Image();
+    image = new Image();
     image.src = photo;
-    try {
-      await image.decode();
-      const scale = Math.min(900 / image.width, 625 / image.height);
+    try { await image.decode(); } catch { image = null; }
+  }
+
+  function paint() {
+    const included = option.checked ? art : [];
+    const bottom = included.length ? 1050 : 1240;
+    ctx.fillStyle = "#faf7ed";
+    ctx.fillRect(0, 0, 1080, 1440);
+    ctx.fillStyle = "#d7cebc";
+    for (let y = 50; y < 1420; y += 36) for (let x = 50; x < 1050; x += 36) ctx.fillRect(x, y, 2, 2);
+    ctx.fillStyle = "#344b3f";
+    ctx.font = "48px Baskerville,serif";
+    ctx.fillText("开页    OpenPages", 90, 1340);
+    ctx.font = "bold 66px 'Songti SC',serif";
+    ctx.fillText(entry.title || key, 90, 165, 895);
+    let y = 288;
+    const parts = ["标题"];
+    if (image) {
+      const maxHeight = text ? (included.length ? 455 : 625) : bottom - 255;
+      const scale = Math.min(900 / image.width, maxHeight / image.height);
       ctx.drawImage(image, (1080 - image.width * scale) / 2, 230, image.width * scale, image.height * scale);
       y += image.height * scale + 45;
-    } catch { /* The preview shows what can be decoded on this device. */ }
-  }
-  ctx.font = "47px 'Kaiti SC',serif";
-  let line = "";
-  for (const ch of text) {
-    if (ch === "\n" || ctx.measureText(line + ch).width > 895) {
-      ctx.fillText(line, 90, y);
-      line = "";
-      y += 82;
+      parts.push("首张照片");
     }
-    if (y > 1230) break;
-    if (ch !== "\n") line += ch;
+    if (text) {
+      parts.push("文字摘录");
+      ctx.font = "47px 'Kaiti SC',serif";
+      let line = "";
+      for (const ch of text) {
+        if (ch === "\n" || ctx.measureText(line + ch).width > 895) {
+          if (y + 82 > bottom) {
+            line = [...line].slice(0, -1).join("") + "…";
+            break;
+          }
+          ctx.fillText(line, 90, y);
+          line = "";
+          y += 82;
+        }
+        if (ch !== "\n") line += ch;
+      }
+      ctx.fillText(line, 90, y);
+    } else if (!image && marks.length) {
+      drawCardInk(ctx, marks, bottom);
+      parts.push(entry.marks.left?.length ? "左页手写" : "右页手写");
+    }
+    drawCardArt(ctx, included, parts.length === 1);
+    if (included.length) parts.push(included.length + " 枚贴纸");
+    const empty = parts.length === 1 && (!entry.title || isDefaultDayTitle(entry.title));
+    const missed = (photo && !image) || art.length < decorations.length;
+    summary.textContent = empty
+      ? (art.length ? "勾选贴纸后即可保存这张卡片。" : "这页还没有可摘录的内容。可加入正文、照片、手写或装饰贴纸。")
+      : parts.join(" · ") + "。只保存下图，请先检查隐私。";
+    if (missed) summary.textContent += " 部分图片未能载入，请重试。";
+    save.hidden = empty;
+    if (empty) save.removeAttribute("href");
+    else save.href = canvas.toDataURL("image/png");
   }
-  ctx.fillText(line, 90, y);
-  const side = entry.marks?.left?.length ? "left" : "right";
-  if (!photo && !text && entry.marks?.[side]?.length) {
-    ctx.save();
-    ctx.translate(260, 180);
-    entry.marks[side].forEach((stroke) => drawMark(ctx, stroke, 560));
-    ctx.restore();
-  }
-  $("#saveCard").href = canvas.toDataURL("image/png");
-  $("#saveCard").download = "OpenPages-" + key + ".png";
+
+  $("#cardArtOption").hidden = !art.length;
+  option.checked = true;
+  option.onchange = paint;
+  dialog.onclose = () => { option.onchange = null; };
+  save.download = "OpenPages-" + key + ".png";
   $("#cardCopyStatus").hidden = true;
-  if (!$("#shareDialog").open) $("#shareDialog").showModal();
+  paint();
+  if (!dialog.open) dialog.showModal();
 }
 
 
@@ -2963,12 +3300,21 @@ function runEditorCommand(button) {
 
 function runEditorInsert(button) {
   const kind = button.dataset.editorInsert;
+  if (!kind) return;
+  // An insert follows a selected passage instead of deleting the passage.
+  const selection = window.getSelection();
+  if (selection?.rangeCount && elements.journalEditor.contains(selection.getRangeAt(0).commonAncestorContainer)) {
+    selection.collapseToEnd();
+  }
   if (kind === "divider") {
     insertEditorHtml('<hr><p><br></p>');
   }
   if (kind === "twocol") {
+    // A leading break keeps WebKit from merging the first column into the
+    // previous paragraph or quote while retaining the native undo step.
+    const boundary = editorPlainText() ? "<br>" : "";
     insertEditorHtml(
-      '<section class="editor-columns"><p>左栏记录</p><p>右栏记录</p></section><p><br></p>'
+      boundary + '<section class="editor-columns"><p>左栏记录</p><p>右栏记录</p></section><p><br></p>'
     );
   }
 }
@@ -3025,11 +3371,34 @@ function insertEditorHtml(html) {
   syncEntryFromForm();
 }
 
+// Keep the slip's own scroll area above the floating page controls and keyboard.
+function fitEntryContext() {
+  const context = elements.entryContext;
+  if (!context?.open || !context.getClientRects().length) return;
+  const sheet = context.querySelector(".entry-context__content");
+  const paper = context.closest(".paper-page");
+  const footer = $(".document-footer .spread-nav");
+  const viewport = window.visualViewport;
+  const bottom = Math.min(
+    paper.getBoundingClientRect().bottom,
+    footer?.getBoundingClientRect().top || Infinity,
+    viewport ? viewport.height + viewport.offsetTop : window.innerHeight,
+  );
+  const available = bottom - sheet.getBoundingClientRect().top - 9;
+  sheet.style.setProperty("--slip-room", Math.max(92, Math.floor(available)) + "px");
+  if (document.activeElement === elements.tagInput) {
+    elements.tagInput.scrollIntoView({ block: "nearest" });
+  }
+}
+
 function renderMood() {
   const mood = currentEntry().mood || "";
   elements.moodSelect.value = mood;
-  $$("#moodChips [data-mood]").forEach((button) => {
-    button.setAttribute("aria-checked", String(button.dataset.mood === mood));
+  const choices = $$("#moodChips [data-mood]");
+  const selected = choices.find(button => button.dataset.mood === mood);
+  choices.forEach((button) => {
+    button.setAttribute("aria-checked", String(button === selected));
+    button.tabIndex = button === (selected || choices[0]) ? 0 : -1;
   });
   renderEntryContextMeta();
 }
@@ -3050,6 +3419,7 @@ function renderEntryContextMeta() {
   const tags = copy.showTags ? entry.tags : [];
   const recorded = [
     copy.showMood && MOOD_LABELS[entry.mood],
+    copy.showTags && entry.drafts?.tag && "标签草稿",
     tags.length && `${tags.slice(0, 2).map((tag) => `#${tag}`).join(" ")}${tags.length > 2 ? ` 等 ${tags.length} 个` : ""}`,
   ].filter(Boolean);
   elements.entryContextMeta.dataset.recorded = String(recorded.length > 0);
@@ -3131,12 +3501,93 @@ function renderTags() {
   renderEntryContextMeta();
 }
 
+const DRAFT_FIELDS = ["tag", "task", "fragment", "bullet"];
+
+function hasEntryDrafts(page) {
+  return DRAFT_FIELDS.some(field => typeof page?.drafts?.[field] === "string" && page.drafts[field].trim());
+}
+
+function restoreEntryDrafts(entry) {
+  const drafts = entry.drafts || {};
+  for (const field of DRAFT_FIELDS) {
+    const input = elements[field + "Input"];
+    const value = typeof drafts[field] === "string" ? drafts[field] : "";
+    if (input && input.value !== value) input.value = value;
+  }
+  if (elements.bulletType) {
+    elements.bulletType.value = ["event", "note", "migrate"].includes(drafts.bulletType) ? drafts.bulletType : "task";
+  }
+  updateDraftHint(entry);
+}
+
+function updateDraftHint(entry) {
+  const label = elements.pageExtras?.querySelector("summary span");
+  if (label) {
+    const { fragment, task, bullet } = entry.drafts || {};
+    label.textContent = fragment || task || bullet ? "今日附页 · 有草稿" : "今日附页";
+  }
+  renderEntryContextMeta();
+}
+
+// Save the unfinished text directly on its spread. It is private to the notebook
+// backup and must not consume an undo version, enter a share card or create a task.
+function updateEntryDraft(field, submitting = false) {
+  const entry = currentEntry();
+  const group = entry.pageGroups[entry.activePageGroup];
+  const value = elements[field + "Input"].value;
+  const drafts = { ...entry.drafts };
+  if (value) drafts[field] = value;
+  else delete drafts[field];
+  if (field === "bullet") {
+    if (value) drafts.bulletType = elements.bulletType.value;
+    else delete drafts.bulletType;
+  }
+  if (JSON.stringify(drafts) === JSON.stringify(entry.drafts)) return;
+  const key = state.selectedDate + ":" + group.id;
+  if (!pendingDraftEdits.has(key)) {
+    pendingDraftEdits.set(key, { date: state.selectedDate, base: { ...entry.drafts }, fields: new Set() });
+  }
+  pendingDraftEdits.get(key).fields.add(field);
+  const hadDraft = hasEntryDrafts(entry);
+  entry.drafts = drafts;
+  group.drafts = { ...drafts };
+  updateDraftHint(entry);
+  if (!submitting) {
+    if (hadDraft !== hasEntryDrafts(entry)) {
+      scheduleStats();
+      renderSearch();
+    }
+    scheduleStateWrite();
+  }
+}
+
+function clearEntryDraft(field) {
+  elements[field + "Input"].value = "";
+  updateEntryDraft(field, true);
+}
+
+function bindEntryDrafts() {
+  const actions = { tag: addTag, task: addTask, fragment: addFragment, bullet: addBullet };
+  for (const field of DRAFT_FIELDS) {
+    const input = elements[field + "Input"];
+    input.addEventListener("input", () => updateEntryDraft(field));
+    input.addEventListener("keydown", event => {
+      // Safari can clear isComposing just before the final IME keydown.
+      if (event.isComposing || event.keyCode === 229 || event.defaultPrevented) return;
+      if (event.key !== "Enter" && !(field === "tag" && [",", "，"].includes(event.key))) return;
+      event.preventDefault();
+      actions[field]();
+    });
+  }
+  elements.bulletType.addEventListener("change", () => updateEntryDraft("bullet"));
+}
+
 function addTag() {
   const value = elements.tagInput.value.trim().replace(/^#/, "");
   if (!value) return;
   const entry = currentEntry();
   if (!entry.tags.includes(value)) entry.tags.push(value);
-  elements.tagInput.value = "";
+  clearEntryDraft("tag");
   renderTags();
   renderSearch();
   persistState();
@@ -3173,7 +3624,7 @@ function addFragment() {
   const text = elements.fragmentInput.value.trim();
   if (!text) return;
   currentEntry().fragments.unshift({ id: crypto.randomUUID(), text, createdAt: new Date().toISOString() });
-  elements.fragmentInput.value = "";
+  clearEntryDraft("fragment");
   renderFragments();
   scheduleStats();
   renderSearch();
@@ -3259,7 +3710,7 @@ function addBullet() {
     done: parsed.done,
     createdAt: new Date().toISOString(),
   });
-  elements.bulletInput.value = "";
+  clearEntryDraft("bullet");
   renderBullets();
   scheduleStats();
   renderSearch();
@@ -3909,7 +4360,7 @@ function addTask() {
   const text = elements.taskInput.value.trim();
   if (!text) return;
   currentEntry().tasks.push({ id: crypto.randomUUID(), text, done: false });
-  elements.taskInput.value = "";
+  clearEntryDraft("task");
   renderTasks();
   notify("已添加待办");
   persistState();
@@ -3946,6 +4397,8 @@ function renderStats() {
   elements.fragmentCount.textContent = String(entries.reduce((sum, [key, entry]) =>
     sum + pageGroupsForRead(entry, key).reduce((pageSum, group) => pageSum + (group.fragments || []).length, 0), 0));
   elements.streakDays.textContent = String(entries.length);
+  const example = $("#promptSampleButton");
+  if (example) example.hidden = entries.length > 0;
   renderRecentPages(entries);
 }
 
@@ -3977,12 +4430,13 @@ function renderRecentPages(entries) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "recent-page";
-    const excerpt = (plainTextFromHtml(primary.html || "").trim() || primary.text?.trim() || "").replace(/\s+/g, " ");
+    const target = reviewTarget(primary);
+    const excerpt = pageGroupExcerpt(primary, target);
     const subtitle = primary.title && !isDefaultDayTitle(primary.title) ? primary.title : (excerpt.length > 28 ? `${excerpt.slice(0, 27)}…` : excerpt) || primary.title || "未命名日页";
     const sameYear = key.slice(0, 4) === todayKey().slice(0, 4);
     const dayPageCount = scopedGroupIndexes(entry, "day").length * 2;
     button.innerHTML = `<strong>${sameYear ? "" : `${key.slice(0, 4)}年`}${escapeHtml(formatDateLabel(key))}</strong><span>${escapeHtml(subtitle)}${dayPageCount > 2 ? ` · 共 ${dayPageCount} 页` : ""}</span>`;
-    button.addEventListener("click", () => openPageGroupForDate(key, index));
+    button.addEventListener("click", () => openReviewPage(key, index, target));
     elements.recentPages.append(button);
   });
 }
@@ -4178,6 +4632,7 @@ function applyModeTemplate(mode, template) {
       settlePageTurn();
       const position = entry.pageGroups.findIndex((group) => group.id === addedId);
       if (position < 0) return;
+      if (hasEntryDrafts(entry.pageGroups[position])) return notify("这一页已有草稿，已保留");
       entry.pageGroups.splice(position, 1);
       entry.activePageGroup = Math.min(previousActiveIndex, entry.pageGroups.length - 1);
       applyPageGroup(entry, entry.pageGroups[entry.activePageGroup], targetKey);
@@ -4381,13 +4836,15 @@ function renderMode() {
     node.hidden = !visible;
     node.setAttribute("aria-hidden", String(!visible));
   });
-  if (elements.tagInput) elements.tagInput.placeholder = copy.tagPlaceholder || "添加页签";
+  if (elements.tagInput) elements.tagInput.placeholder = copy.tagPlaceholder || "输入标签";
   const promptRow = $(".prompt-row");
   const promptButtons = $$(".prompt-row button");
   promptRow.hidden = !copy.prompts.length;
   promptRow.setAttribute("aria-hidden", String(!copy.prompts.length));
   if (elements.entryContext) {
     const showContext = Boolean(copy.prompts.length || copy.showTags || copy.showMood);
+    const summary = elements.entryContext.querySelector("summary > span");
+    if (summary) summary.textContent = copy.showMood && copy.showTags ? "心情与标签" : copy.showMood ? "心情与提示" : "标签与提示";
     elements.entryContext.hidden = !showContext;
     elements.entryContext.setAttribute("aria-hidden", String(!showContext));
     if (!showContext) elements.entryContext.open = false;
@@ -4488,14 +4945,15 @@ function renderMonthlyCollection(root, data) {
     const saved = candidate && hasMeaningfulContent(candidate, key);
     const weekday = (date.getDay() + 6) % 7;
     const classes = ["month-cell", inMonth ? "" : "is-muted", key === today ? "is-today" : "", key === focusKey ? "is-current" : "", saved ? "has-entry" : "", weekday === 5 ? "is-saturday" : "", weekday === 6 ? "is-sunday" : ""].filter(Boolean).join(" ");
+    const dayLabel = `${date.getFullYear()}年${defaultDayTitle(key)}`;
     const note = inMonth
-      ? `<textarea class="month-cell__note" data-day-note="${key}" rows="2" aria-label="${shortDateLabel(key)}的备注">${moduleValue(notes[key] || "")}</textarea>`
+      ? `<textarea class="month-cell__note" data-day-note="${key}" rows="2" aria-label="${dayLabel}的备注">${moduleValue(notes[key] || "")}</textarea>`
       : "";
-    cells.push(`<div class="${classes}"><button type="button" class="month-cell__date" data-collection-date="${key}" aria-label="打开${shortDateLabel(key)}的日页">${date.getDate()}</button>${note}</div>`);
+    cells.push(`<div class="${classes}" style="--weekday:${weekday}"><button type="button" class="month-cell__date" data-collection-date="${key}" ${key === today ? 'aria-current="date"' : ""} aria-label="打开${dayLabel}的日页">${date.getDate()}</button>${note}</div>`);
   }
   root.innerHTML = `
-    <div class="collection-heading"><div><span>${headingEyebrow("monthly")}</span><h3>${year}.${String(month + 1).padStart(2, "0")}</h3></div></div>
-    <div class="month-board" aria-label="月历" style="--weeks: ${weeks}">
+    <div class="collection-heading"><div><span>${headingEyebrow("monthly")}</span><h3>${year}.${String(month + 1).padStart(2, "0")}</h3></div><small>点日期翻日页<br>点格内写备注</small></div>
+    <div class="month-board" role="group" aria-label="${year}年${month + 1}月月历" style="--weeks: ${weeks}">
       <div class="month-board__weekdays" aria-hidden="true"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span class="is-saturday">六</span><span class="is-sunday">日</span></div>
       <div class="month-board__cells">${cells.join("")}</div>
     </div>
@@ -4503,6 +4961,22 @@ function renderMonthlyCollection(root, data) {
       <label><span>本月重点 · 最多三件</span><textarea data-module-field="priorities" placeholder="只留下真正重要的事，也可以空着">${moduleValue(data.priorities)}</textarea></label>
       <label><span>无日期备忘</span><textarea data-module-field="memo" placeholder="不确定哪天做的事，先放在这里">${moduleValue(data.memo)}</textarea></label>
     </div>`;
+  const board = root.querySelector(".month-board");
+  board.addEventListener("focusin", event => {
+    if (!event.target.matches("[data-day-note]")) return;
+    fitTextareaToText(event.target);
+    event.target.scrollIntoView({ block: "center", behavior: "instant" });
+  });
+  board.addEventListener("focusout", event => {
+    if (!event.target.matches("[data-day-note]")) return;
+    event.target.style.removeProperty("height");
+    event.target.scrollTop = 0;
+  });
+  board.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || event.isComposing || !event.target.matches("[data-day-note]")) return;
+    event.preventDefault();
+    event.target.previousElementSibling.focus({ preventScroll: true });
+  });
 }
 
 // A right page is headed like the left one: a small label in English over its title.
@@ -4571,6 +5045,7 @@ function handleCollectionInput(event) {
     module.days = { ...(module.days || {}) };
     if (dayNote.value.trim()) module.days[dayNote.dataset.dayNote] = dayNote.value;
     else delete module.days[dayNote.dataset.dayNote];
+    if (document.activeElement === dayNote) fitTextareaToText(dayNote);
     persistState();
     return;
   }
@@ -4674,6 +5149,7 @@ function hasModuleContent(entry) {
 function hasUserContent(entry, key = state.selectedDate) {
   const hasCustomTasks = entry.tasks.some((task) => task.done || !DEFAULT_TASK_TEXTS.includes(task.text));
   return Boolean(
+    hasEntryDrafts(entry) ||
     (entry.text || "").trim() ||
       (entry.html || "").replace(/<[^>]*>/g, "").trim() ||
       entry.focus.trim() ||
@@ -4767,10 +5243,103 @@ function filterJournalPages(pages, { query = "", scope = "all", type = "all", ta
   });
 }
 
-function reviewExcerpt(group, key, query) {
-  const source = searchablePageText(group, key);
+// A spread contains two leaves, and several fields are under disclosures.
+// Keep the excerpt and the destination together, even for an unfiltered bookmark.
+function reviewTarget(group, query = "", tag = "") {
+  const fields = [];
+  const add = (selector, label, value, index = 0) => {
+    const text = String(value || "").trim();
+    if (text) fields.push({ selector, label, text, index });
+  };
+  add("#journalEditor", "正文", group.text || plainTextFromHtml(group.html || ""));
+  add(MODE_COPY[group.mode]?.focusLabel ? "#modeFocusInput" : "#focusInput", "重点", group.focus);
+  (group.fragments || []).forEach((item, i) => add("#fragmentList li", "便签", item.text, i));
+  (group.tasks || []).filter(item => item.done || !DEFAULT_TASK_TEXTS.includes(item.text))
+    .forEach((item, i) => add("#taskList li", "待办", item.text, i));
+  (group.bullets || []).forEach((item, i) => add("#bulletList li", "速记", item.text, i));
+  (group.photos || []).forEach((item, i) => add("#photoGrid figure", "照片", [item.caption, item.name].filter(Boolean).join(" "), i));
+  (group.tags || []).forEach((value, i) => add("#tagList .tag-pill", "页签", value, i));
+  if (group.mode === "weekly") {
+    for (const [key, text] of Object.entries(group.week || {})) {
+      add("#weekGrid textarea", "周计划", text, (parseDate(key).getDay() + 6) % 7);
+    }
+  }
+  for (const [field, value] of Object.entries(group.modules?.[group.mode] || {})) {
+    if (field === "days") {
+      for (const [day, note] of Object.entries(value || {})) {
+        if (/^\d{4}-\d{2}-\d{2}$/.test(day)) add(`#collectionView [data-day-note="${day}"]`, "月历", note);
+      }
+    } else if (/^[a-z]+$/i.test(field) && !["progress", "rating"].includes(field)) {
+      add(`#collectionView [data-module-field="${field}"]`, LAYOUT_LABELS[group.mode], value);
+    }
+  }
+  if (!isDefaultDayTitle(group.title)) add("#entryTitle", "标题", group.title);
+  for (const term of query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean)) {
+    const hit = fields.find(field => field.text.toLocaleLowerCase().includes(term));
+    if (hit) return { ...hit, term };
+  }
+  if (tag) return fields.find(field => field.label === "页签" && field.text === tag);
+  if (fields.length) return fields[0];
+  // Drafts stay out of excerpts and keyword searches; offer a way back to the unfinished field.
+  for (const field of DRAFT_FIELDS) {
+    if (group.drafts?.[field]) return { selector: `#${field}Input`, label: "草稿", text: "有未提交的草稿", index: 0 };
+  }
+  if (group.ink || group.strokes?.length || group.marks?.right?.length) return { selector: ".paper-page--right", label: "手写", text: "右页手写", index: 0 };
+  if (group.marks?.left?.length) return { selector: ".paper-page--left", label: "手写", text: "左页手写", index: 0 };
+  return null;
+}
+
+function openReviewPage(key, index, target) {
+  openPageGroupForDate(key, index);
+  if (!target || state.selectedDate !== key || currentEntry().activePageGroup !== index) return;
+  const item = $$(target.selector, elements.journalSpread)[target.index];
+  const paper = item?.closest(".paper-page");
+  if (!paper) return;
+  const side = paper.classList.contains("paper-page--right") ? "ink" : "write";
+  setMobilePage(side);
+  const details = item.closest("details");
+  if (details) details.open = true;
+  // Keep the software keyboard closed. Scroll the paper without selecting or
+  // modifying editable content, including a hit far down a long paragraph.
+  requestAnimationFrame(() => {
+    if (state.selectedDate !== key || currentEntry().activePageGroup !== index || !item.getClientRects().length) return;
+    if (item !== elements.journalEditor) {
+      if (item.matches("[data-day-note]") && item.scrollHeight > item.clientHeight) {
+        item.classList.add("is-revealed");
+        fitTextareaToText(item);
+        const hidePreview = () => {
+          item.classList.remove("is-revealed");
+          item.style.removeProperty("height");
+          document.removeEventListener("pointerdown", hidePreview, true);
+          document.removeEventListener("focusin", hidePreview, true);
+        };
+        document.addEventListener("pointerdown", hidePreview, true);
+        document.addEventListener("focusin", hidePreview, true);
+      }
+      item.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+      return;
+    }
+    paper.scrollTop = 0;
+    if (!target.term) return;
+    const walker = document.createTreeWalker(item, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      const offset = node.data.toLocaleLowerCase().indexOf(target.term);
+      if (offset < 0) continue;
+      const range = document.createRange();
+      range.setStart(node, Math.min(offset, node.length));
+      range.collapse(true);
+      const box = range.getBoundingClientRect();
+      if (box.height) paper.scrollTop += box.top - paper.getBoundingClientRect().top - paper.clientHeight / 3;
+      break;
+    }
+  });
+}
+
+function reviewExcerpt(group, key, query, target = reviewTarget(group, query)) {
+  const source = target?.term ? target.text : searchablePageText(group, key);
   const term = query.split(/\s+/).find((word) => word && source.toLocaleLowerCase().includes(word.toLocaleLowerCase()));
-  if (!term) return escapeHtml(pageGroupExcerpt(group));
+  if (!term) return escapeHtml(pageGroupExcerpt(group, target));
   const index = source.toLocaleLowerCase().indexOf(term.toLocaleLowerCase());
   const start = Math.max(0, index - 24);
   const end = Math.min(source.length, index + term.length + 60);
@@ -4803,13 +5372,25 @@ function renderSearch({ force = false } = {}) {
   elements.reviewEndDate.setCustomValidity(invalidRange ? "结束日期不能早于开始日期" : "");
   const matches = invalidRange ? [] : filterJournalPages(pages, filters);
   const hasFilters = filters.query || filters.tag || filters.start || filters.end || filters.type !== "all" || reviewScope !== "all";
-  elements.reviewDateLabel.textContent = filters.start || filters.end ? `${filters.start || "最早"} 至 ${filters.end || "今天以后"}` : "不限";
+  const criteria = [
+    filters.type !== "all" && LAYOUT_LABELS[filters.type],
+    filters.tag && `#${filters.tag}`,
+    filters.start && filters.end ? `${filters.start} 至 ${filters.end}` :
+      filters.start ? `从 ${filters.start} 起` : filters.end && `截至 ${filters.end}`,
+  ].filter(Boolean);
+  elements.reviewFilterToggle.classList.toggle("has-filters", criteria.length > 0);
+  elements.reviewDateLabel.hidden = !criteria.length || !elements.reviewFilters.hidden;
+  elements.reviewDateLabel.textContent = criteria.join(" · ");
   elements.reviewSummary.textContent = invalidRange ? "结束日期不能早于开始日期" : `共 ${matches.length} 条${matches.length > reviewLimit ? ` · 已显示 ${reviewLimit} 条` : ""}`;
   elements.reviewResetButton.hidden = !hasFilters;
   elements.reviewMoreButton.hidden = matches.length <= reviewLimit;
   elements.searchResults.replaceChildren();
   if (!matches.length) {
-    appendEmptyState(elements.searchResults, invalidRange ? "请调整日期范围。" : hasFilters ? "没有符合条件的内页。" : "还没有写过的页。", "p");
+    const emptyBookmarks = reviewScope === "bookmarks" && !filters.query && !criteria.length;
+    const message = invalidRange ? "请调整日期范围。" :
+      emptyBookmarks ? "还没有书签。在页脚点一下书签，就能在这里找到那一页。" :
+      hasFilters ? "没有符合条件的内页。" : "还没有写过的页。";
+    appendEmptyState(elements.searchResults, message, "p");
     return;
   }
   matches.slice(0, reviewLimit).forEach(({ key, group, index }) => {
@@ -4818,26 +5399,32 @@ function renderSearch({ force = false } = {}) {
     button.type = "button";
     button.className = "review-page";
     const label = LAYOUT_LABELS[group.mode] || "自由内页";
+    // A shared filter tag says nothing about which of the matching pages to open.
+    const summary = reviewTarget(group, filters.query, filters.query ? filters.tag : "");
     // The date column already says which day it is; the meta line adds what the column cannot.
     const sameYear = key.slice(0, 4) === todayKey().slice(0, 4);
     const scope = pageScopeForMode(group.mode);
-    const position = Math.max(0, scopedGroupIndexes(state.entries[key], scope).indexOf(index));
+    const positions = scopedGroupIndexes(state.entries[key], scope);
+    const position = Math.max(0, positions.indexOf(index));
     const meta = [
       !sameYear && `${date.getFullYear()}年`,
       scope === "day" && WEEKDAY_NAMES[date.getDay()],
-      label,
-      `第 ${pageRangeLabel(position)} 页`,
+      group.mode === "daily" ? summary?.label || "日记" : label,
+      positions.length > 1 && `第 ${pageRangeLabel(position)} 页`,
     ].filter(Boolean).join(" · ");
-    const title = isDefaultDayTitle(group.title) ? "" : group.title || label;
+    const title = isDefaultDayTitle(group.title) || summary?.label === "标题" ? "" : group.title || "";
     button.innerHTML = `
       <span class="review-page__date" aria-hidden="true"><small>${date.getMonth() + 1}月</small><strong>${String(date.getDate()).padStart(2, "0")}</strong></span>
       <span class="review-page__body">
-        <small class="review-page__meta">${escapeHtml(meta)}</small>
         ${title ? `<strong class="review-page__title">${escapeHtml(title)}</strong>` : ""}
-        <span class="review-page__excerpt">${reviewExcerpt(group, key, filters.query)}</span>
+        <span class="review-page__excerpt">${reviewExcerpt(group, key, filters.query, summary)}</span>
+        <small class="review-page__meta">${escapeHtml(meta)}</small>
       </span>
       ${group.bookmarked ? '<svg class="review-page__bookmark" aria-label="已夹书签"><use href="#icon-bookmark"></use></svg>' : ""}`;
-    button.addEventListener("click", () => openPageGroupForDate(key, index));
+    const pageDate = `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`;
+    const preview = button.querySelector(".review-page__excerpt").textContent;
+    button.setAttribute("aria-label", [pageDate, label, `第 ${pageRangeLabel(position)} 页`, summary?.label, title, preview, group.bookmarked && "已夹书签"].filter(Boolean).join("，"));
+    button.addEventListener("click", () => openReviewPage(key, index, summary));
     elements.searchResults.append(button);
   });
 }
@@ -4848,13 +5435,21 @@ function setReviewScope(scope) {
   renderSearch();
 }
 
+function setReviewFiltersOpen(open) {
+  elements.reviewFilters.hidden = !open;
+  elements.reviewFilterToggle.setAttribute("aria-expanded", String(open));
+  elements.reviewDateLabel.hidden = open || !elements.reviewDateLabel.textContent;
+}
+
 function resetReviewFilters() {
   elements.searchInput.value = "";
   elements.reviewTypeFilter.value = "all";
   elements.reviewTagFilter.value = "";
   elements.reviewStartDate.value = "";
   elements.reviewEndDate.value = "";
+  setReviewFiltersOpen(false);
   setReviewScope("all");
+  elements.reviewFilterToggle.focus({ preventScroll: true });
 }
 
 function startOfWeek(date) {
@@ -4946,27 +5541,9 @@ function renderWeek() {
   });
 }
 
-function pageGroupExcerpt(group) {
-  const module = group.modules?.[group.mode] || {};
-  const modeSpecific = {
-    reading: [module.book, module.quote, module.reflection],
-    travel: [module.destination, module.keepsake, module.route],
-    fiveyear: [module.line],
-    monthly: [module.priorities, module.memo],
-  }[group.mode] || [];
-  const bulletText = (group.bullets || []).map((item) => item.text).find(Boolean);
-  const photoText = (group.photos || []).map((item) => item.caption || item.name).find(Boolean);
-  const value = [
-    ...modeSpecific,
-    bulletText,
-    photoText,
-    plainTextFromHtml(group.html || "").trim(),
-    group.text?.trim(),
-    group.focus?.trim(),
-    Object.values(group.week || {}).find((text) => String(text || "").trim()),
-    group.title,
-  ].find((item) => String(item || "").trim());
-  return String(value || "打开当天内页").replace(/\s+/g, " ").slice(0, 34);
+function pageGroupExcerpt(group, target = reviewTarget(group)) {
+  const value = target?.text || (group.bookmarked ? "已夹书签" : "打开当天内页");
+  return value.replace(/\s+/g, " ").slice(0, 34);
 }
 
 function addSticker(type, x, y, photo = "") {
@@ -4976,16 +5553,14 @@ function addSticker(type, x, y, photo = "") {
     return;
   }
   const preset = item ? { text: item.label, className: `pack-sticker pack-${item.pack}` } : STICKERS[type] || STICKERS["note-butter"];
-  const spread = elements.journalSpread.getBoundingClientRect();
-  const width = item?.w || 92;
-  const height = item?.h || 64;
+  const automatic = !Number.isFinite(x) || !Number.isFinite(y);
   const sticker = {
     id: crypto.randomUUID(),
     type: STICKERS[type] || item ? type : "note-butter",
     text: preset.text,
     className: preset.className,
-    x: clamp(x, 8, Math.max(8, spread.width - width - 8)),
-    y: clamp(y, 8, Math.max(8, spread.height - height - 8)),
+    x: automatic ? 0 : x,
+    y: automatic ? 0 : y,
     // Tape goes on nearly straight; paper things are laid down a little askew.
     rotate: Math.round((Math.random() * (item?.pack === "washi" ? 4 : 8) - (item?.pack === "washi" ? 2 : 4)) * 10) / 10,
   };
@@ -4993,7 +5568,7 @@ function addSticker(type, x, y, photo = "") {
   if (photo) Object.assign(sticker, { type: "photo", className: "photo-cutout", photo, text: "照片" });
   currentEntry().stickers.push(sticker);
   selectedStickerId = sticker.id;
-  renderStickers();
+  renderStickers(automatic ? sticker.id : null);
   const placed = elements.stickerLayer.querySelector(`[data-sticker-id="${sticker.id}"]`);
   placed?.classList.add("is-dropping");
   placed?.addEventListener("animationend", () => placed.classList.remove("is-dropping"), { once: true });
@@ -5001,7 +5576,7 @@ function addSticker(type, x, y, photo = "") {
   persistState();
 }
 
-function renderStickers() {
+function renderStickers(autoPlaceId = null) {
   elements.stickerLayer.innerHTML = "";
   currentEntry().stickers.forEach((sticker) => {
     const item = packItem(sticker.type);
@@ -5012,7 +5587,6 @@ function renderStickers() {
     button.classList.toggle("is-selected", sticker.id === selectedStickerId);
     button.classList.toggle("is-dragging", Boolean(dragSticker?.moved && dragSticker.id === sticker.id));
     button.dataset.stickerId = sticker.id;
-    button.style.scale = String(clamp(Number(sticker.scale) || 1, 0.6, 1.8));
     button.style.setProperty("--rotate", `${sticker.rotate}deg`);
     if (sticker.type === "photo" && /^data:image\/(png|jpeg|webp);base64,/.test(sticker.photo)) {
       const image = new Image();
@@ -5037,7 +5611,7 @@ function renderStickers() {
       renderStickers();
     });
     elements.stickerLayer.append(button);
-    positionSticker(button, sticker);
+    positionSticker(button, sticker, false, sticker.id === autoPlaceId);
   });
   updateStickerTools();
 }
@@ -5072,12 +5646,12 @@ function moveSticker(event) {
   if (!dragSticker || event.pointerId !== dragSticker.pointerId) return;
   const sticker = currentEntry().stickers.find((candidate) => candidate.id === dragSticker.id);
   if (!sticker) return;
-  const spread = elements.journalSpread.getBoundingClientRect();
   if (!dragSticker.moved && Math.hypot(event.clientX - dragSticker.startX, event.clientY - dragSticker.startY) < 3) return;
   dragSticker.moved = true;
-  sticker.x = clamp(dragSticker.stickerX + event.clientX - dragSticker.startX, 0, spread.width - 70);
-  sticker.y = clamp(dragSticker.stickerY + event.clientY - dragSticker.startY, 0, spread.height - 34);
+  sticker.x = dragSticker.stickerX + event.clientX - dragSticker.startX;
+  sticker.y = dragSticker.stickerY + event.clientY - dragSticker.startY;
   positionSticker(dragSticker.button, sticker, true);
+  frameSelectedSticker(dragSticker.button);
 }
 
 function endStickerMove(event) {
@@ -5088,7 +5662,7 @@ function endStickerMove(event) {
   // A second tap (not a drag) on a sticker with words opens them for editing.
   const still = Math.hypot(event.clientX - startX, event.clientY - startY) < 4;
   const sticker = currentEntry().stickers.find((candidate) => candidate.id === id);
-  if (still && wasSelected && packItem(sticker?.type)?.fields.length) {
+  if (!moved && event.type === "pointerup" && still && wasSelected && packItem(sticker?.type)?.fields.length) {
     openStickerEditor(id);
     return;
   }
@@ -5389,9 +5963,8 @@ function renderPackShelf() {
             openPackDialog(pack.id, type);
             return;
           }
-          const spread = elements.journalSpread.getBoundingClientRect();
-          addSticker(type, spread.width / 2 - item.w / 2, 120);
-          if (window.matchMedia("(max-width: 760px)").matches) window.setTimeout(closeMobilePanel, 140);
+          addSticker(type);
+          if (window.matchMedia("(max-width: 1100px)").matches) closeMobilePanel();
         });
         grid.append(button);
       });
@@ -5758,6 +6331,17 @@ function placeToolDock() {
   if (!phoneLayout) {
     phoneLayout = window.matchMedia("(max-width: 720px)");
     phoneLayout.addEventListener?.("change", placeToolDock);
+    const ink = dock.querySelector(".tool-dock__ink");
+    if (ink && typeof ResizeObserver === "function") {
+      let roomFrame;
+      new ResizeObserver(() => {
+        cancelAnimationFrame(roomFrame);
+        roomFrame = requestAnimationFrame(() => {
+          const height = ink.offsetHeight;
+          elements.body.style.setProperty("--ink-room", height ? (height + 10) + "px" : "0px");
+        });
+      }).observe(ink);
+    }
   }
   if (phoneLayout.matches) {
     const insert = document.querySelector(".document-tools .insert-tools");
@@ -5805,6 +6389,7 @@ function ensureMarkLayer(page, side) {
   canvas.addEventListener("pointermove", moveMark);
   canvas.addEventListener("pointerup", endMark);
   canvas.addEventListener("pointercancel", endMark);
+  canvas.addEventListener("lostpointercapture", endMark);
   if (typeof ResizeObserver === "function") new ResizeObserver(() => requestAnimationFrame(() => renderMarks())).observe(page);
   return canvas;
 }
@@ -5813,11 +6398,45 @@ function markPoint(event, canvas) {
   const rect = canvas.getBoundingClientRect();
   const width = rect.width || 1;
   const pressure = event.pointerType === "pen" && event.pressure ? event.pressure : 0.5;
-  return [Math.round(((event.clientX - rect.left) / width) * 10000) / 10000, Math.round(((event.clientY - rect.top) / width) * 10000) / 10000, Math.round(pressure * 100) / 100];
+  const unit = (position, limit) => Math.round((clamp(position, 0, limit) / width) * 10000) / 10000;
+  return [unit(event.clientX - rect.left, width), unit(event.clientY - rect.top, rect.height), Math.round(pressure * 100) / 100];
+}
+
+// Coordinates remain in page-width units. Keep each writing surface's aspect ratio
+// so that a shorter viewport can fit the ink uniformly, without rewriting any points.
+// Older pages have no aspect metadata: fit their strokes together only if necessary.
+const markDepthCache = new WeakMap();
+function markDepth(stroke) {
+  if (!markDepthCache.has(stroke)) {
+    let bottom = 0;
+    for (const [, y] of stroke.p) if (Number.isFinite(y)) bottom = Math.max(bottom, y);
+    markDepthCache.set(stroke, bottom);
+  }
+  return markDepthCache.get(stroke);
+}
+
+function markFrame(marks, width, visibleHeight, height) {
+  const view = visibleHeight / width;
+  const full = height / width;
+  // Use one transform per writing surface. Multiple lines below the fold must
+  // stay apart when a long, scrolled paper is displayed on a shorter sheet.
+  const depths = new Map();
+  for (const stroke of marks) {
+    if (!Array.isArray(stroke?.p)) continue;
+    depths.set(stroke.aspect, Math.max(depths.get(stroke.aspect) || 0, markDepth(stroke)));
+  }
+  return { view, full, depths };
+}
+
+function markScale(stroke, frame) {
+  const depth = frame.depths.get(stroke.aspect) || 0;
+  const aspect = Number.isFinite(stroke.aspect) && stroke.aspect > 0 ? stroke.aspect : depth + 0.015;
+  const fit = Math.min(1, frame.view / aspect);
+  return depth * fit > frame.full + 0.0001 ? frame.full / (depth + 0.015) : fit;
 }
 
 function startMark(event) {
-  if (activeTool === "type") return;
+  if (activeTool === "type" || markStroke) return;
   if (elements.stylusOnlyToggle?.checked && event.pointerType === "touch") return;
   event.preventDefault();
   const canvas = event.currentTarget;
@@ -5827,11 +6446,13 @@ function startMark(event) {
     // The pointer has gone; the stroke still collects what arrives.
   }
   if (activeTool === "eraser") {
-    markStroke = { erase: true, side: canvas.dataset.side, canvas, removed: 0, before: marksFor(currentEntry(), canvas.dataset.side) };
+    markStroke = { pointer: event.pointerId, erase: true, side: canvas.dataset.side, canvas, removed: 0, before: marksFor(currentEntry(), canvas.dataset.side) };
     eraseAt(event, canvas);
     return;
   }
-  markStroke = { side: canvas.dataset.side, canvas, t: activeTool, b: activeTool === "pen" ? penKind : undefined, c: activeTool === "marker" ? highlightColor : toolColor, s: toolSize, p: [markPoint(event, canvas)] };
+  const page = canvas.parentElement;
+  const aspect = page.clientHeight / Math.max(1, page.clientWidth);
+  markStroke = { pointer: event.pointerId, aspect, side: canvas.dataset.side, canvas, t: activeTool, b: activeTool === "pen" ? penKind : undefined, c: activeTool === "marker" ? highlightColor : toolColor, s: toolSize, p: [markPoint(event, canvas)] };
 }
 
 function eraseAt(event, canvas) {
@@ -5840,7 +6461,12 @@ function eraseAt(event, canvas) {
   const [x, y] = markPoint(event, canvas);
   const reach = 0.018;
   const list = marksFor(entry, side);
-  const kept = list.filter((stroke) => !stroke.p.some(([px, py]) => Math.hypot(px - x, py - y) < reach));
+  const page = canvas.parentElement;
+  const frame = markFrame(list, page.clientWidth, page.clientHeight, canvas.clientHeight);
+  const kept = list.filter((stroke) => {
+    const scale = markScale(stroke, frame);
+    return !stroke.p.some(([px, py]) => Math.hypot(0.5 + (px - 0.5) * scale - x, py * scale - y) < reach);
+  });
   if (kept.length !== list.length) {
     entry.marks = { ...entry.marks, [side]: kept };
     markStroke.removed += list.length - kept.length;
@@ -5849,7 +6475,7 @@ function eraseAt(event, canvas) {
 }
 
 function moveMark(event) {
-  if (!markStroke) return;
+  if (!markStroke || event.pointerId !== markStroke.pointer) return;
   if (markStroke.erase) {
     eraseAt(event, event.currentTarget);
     return;
@@ -5859,8 +6485,8 @@ function moveMark(event) {
   renderMarks(markStroke);
 }
 
-function endMark() {
-  if (!markStroke) return;
+function endMark(event) {
+  if (!markStroke || event.pointerId !== markStroke.pointer) return;
   const entry = currentEntry();
   if (markStroke.erase) {
     if (markStroke.removed) {
@@ -5870,7 +6496,7 @@ function endMark() {
       persistState();
     }
   } else {
-    const { side, canvas, ...stroke } = markStroke;
+    const { side, canvas, pointer, ...stroke } = markStroke;
     setMarksFor(entry, side, [...marksFor(entry, side), stroke]);
     persistState();
   }
@@ -6011,8 +6637,11 @@ function renderMarks(live = null) {
   const entry = currentEntry();
   [["left", ".paper-page--left"], ["right", ".paper-page--right"]].forEach(([side, selector]) => {
     const page = spread.querySelector(`:scope > ${selector}`);
-    if (!page || !page.getClientRects().length) return;
+    if (!page) return;
+    // Observe both pages even in portrait: switching sides can reveal a previously
+    // hidden leaf without resizing the one that was visible.
     const canvas = ensureMarkLayer(page, side);
+    if (!page.getClientRects().length || !page.clientWidth || !page.clientHeight) return;
     const width = page.clientWidth;
     canvas.style.height = "0px";
     const height = Math.max(page.clientHeight, page.scrollHeight);
@@ -6027,7 +6656,15 @@ function renderMarks(live = null) {
     ctx.clearRect(0, 0, width, height);
     const marks = marksFor(entry, side);
     page.classList.toggle("has-marks", marks.length > 0 || Boolean(live?.p && live.side === side));
-    marks.forEach((stroke) => drawMark(ctx, stroke, width));
+    const frame = markFrame(marks, width, page.clientHeight, height);
+    marks.forEach((stroke) => {
+      if (!Array.isArray(stroke?.p) || !stroke.p.length) return;
+      const scale = markScale(stroke, frame);
+      ctx.save();
+      ctx.translate(width * (1 - scale) / 2, 0);
+      drawMark(ctx, stroke, width * scale);
+      ctx.restore();
+    });
     if (live?.p && live.side === side) drawMark(ctx, live, width);
   });
 }
@@ -6600,6 +7237,7 @@ function deleteCurrentPage() {
     if (historyKey.startsWith(`${key}:`)) inkRedoByDate.delete(historyKey);
   });
   selectedStickerId = null;
+  dirtyEntryKeys.add(key);
   loadEntryIntoForm();
   flushState();
   renderTrash();
@@ -6788,10 +7426,13 @@ function remindHomeScreenIfNeeded() {
   } catch {
     return;
   }
-  window.setTimeout(() => notify("Safari 里 7 天不打开，记录可能被系统清理", {
-    label: "怎么避免",
-    run: () => window.setTimeout(() => notify("点 Safari 的「分享」，选「添加到主屏幕」，从桌面图标打开"), 120),
-  }), 2400);
+  window.setTimeout(() => {
+    notify("Safari 里 7 天不打开，记录可能被系统清理", {
+      label: "怎么避免",
+      run: () => window.setTimeout(() => notify("点 Safari 的「分享」，选「添加到主屏幕」，从桌面图标打开"), 120),
+    });
+    elements.actionToast.classList.add("is-hint");
+  }, 2400);
 }
 
 function renderAbout() {
@@ -6832,13 +7473,56 @@ function remindBackupIfDue() {
   window.setTimeout(() => notify(Number.isFinite(days) ? `已有 ${Math.floor(days)} 天没有导出备份，可在底部保存详情中导出` : `已写下 ${written} 天，建议导出一份备份`), 1600);
 }
 
+function backupBook() {
+  if (!bookId) return { number: "01", name: "我的手帐" };
+  try {
+    const books = localBooks();
+    const index = books.findIndex(book => book.id === bookId);
+    if (index >= 0) return { number: String(index + 2).padStart(2, "0"), name: books[index].name };
+  } catch { /* A damaged bookshelf must not prevent an emergency export. */ }
+  return { number: "", name: "当前手帐" };
+}
+
+function backupLabel(source) {
+  if (typeof source?.name !== "string") return "旧备份，未标注本名";
+  const number = typeof source.number === "string" && /^\d{2,6}$/.test(source.number) ? `第 ${source.number} 册` : "";
+  const name = source.name.replace(/[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069「」]/g, "").trim().slice(0, 48);
+  return `${number}「${name || "未命名手帐"}」`;
+}
+
+function backupRange(entries) {
+  const keys = Object.keys(entries).sort();
+  if (!keys.length) return "无日期";
+  return keys.length === 1 ? keys[0] : `${keys[0]} 至 ${keys.at(-1)}`;
+}
+
+function backupConfirmation(data) {
+  const date = new Date(data.lastExportedAt || "");
+  const time = Number.isFinite(date.getTime()) ? date.toLocaleString("zh-CN", { hour12: false }) : "未标注";
+  return [
+    `备份来自${backupLabel(data.backupSource)}`,
+    `导出时间　${time}`,
+    `备份范围　${backupRange(data.entries)}`,
+    `将替换　${backupLabel(backupBook())}`,
+    `本机范围　${backupRange(state.entries)}`,
+    "日期范围含空白页。整本恢复会覆盖本册现有内容，其他手帐不变。建议先备份本册。确认恢复？",
+  ].join("\n");
+}
+
 function exportData() {
   syncEntryFromForm();
-  state.lastExportedAt = new Date().toISOString();
-  downloadJson({ ...state, exportedFrom: `OpenPages ${APP_VERSION}` }, `openpages-${state.selectedDate}.json`);
+  syncAllPageGroups();
+  const source = backupBook();
+  const now = new Date();
+  // Filenames can appear on a lock screen. Keep private names inside the file.
+  const time = [now.getHours(), now.getMinutes(), now.getSeconds()].map(value => String(value).padStart(2, "0")).join("");
+  const filename = `openpages-${source.number ? "第" + source.number + "册" : "本册"}-${toDateKey(now)}-${time}.json`;
+  const lastExportedAt = now.toISOString();
+  downloadJson({ ...state, lastExportedAt, backupSource: source, exportedFrom: `OpenPages ${APP_VERSION}` }, filename);
+  state.lastExportedAt = lastExportedAt;
   persistState();
   renderBackupStatus();
-  notify("已导出完整备份");
+  notify(source.number ? `已导出第 ${source.number} 册完整备份` : "已导出完整备份");
 }
 
 function downloadText(content, filename, type = "text/plain;charset=utf-8") {
@@ -6981,18 +7665,7 @@ function importTemplatePack(file) {
   reader.addEventListener("load", () => {
     try {
       const imported = JSON.parse(String(reader.result));
-      if (/^\d{4}-\d{2}-\d{2}$/.test(imported?.date) && imported.entry?.mode) {
-        if (state.entries[imported.date] && hasMeaningfulContent(state.entries[imported.date], imported.date)) {
-          return notify("这天已有记录，请新建一本手帐再导入日页");
-        }
-        const entry = normalizeState({ version: 1, entries: { [imported.date]: imported.entry } }).entries[imported.date];
-        if (!confirm("导入 " + imported.date + " 的手帐页？不导入健康数据，其他日期不变。")) return;
-        state.entries[imported.date] = entry;
-        state.selectedDate = imported.date;
-        loadEntryIntoForm();
-        persistState();
-        return;
-      }
+      if (imported?.date && imported.entry) return restoreBackup(imported);
       const templates = Array.isArray(imported) ? imported : imported.templates;
       if (!Array.isArray(templates)) throw new Error("bad template pack");
       state.customTemplates = state.customTemplates || [];
@@ -7061,46 +7734,125 @@ async function installApp() {
   notify(result.outcome === "accepted" ? "已开始安装 OpenPages" : "已取消安装");
 }
 
-function importData(file) {
-  if (!file) return;
-  const reader = new FileReader();
-  reader.addEventListener("load", () => {
-    try {
-      const imported = JSON.parse(String(reader.result));
-      if (/^\d{4}-\d{2}-\d{2}$/.test(imported?.date) && imported.entry?.mode) {
-        if (state.entries[imported.date] && hasMeaningfulContent(state.entries[imported.date], imported.date)) {
-          return notify("这天已有记录，请新建一本手帐再导入日页");
-        }
-        const entry = normalizeState({ version: 1, entries: { [imported.date]: imported.entry } }).entries[imported.date];
-        if (!confirm("导入 " + imported.date + " 的手帐页？不导入健康数据，其他日期不变。")) return;
-        state.entries[imported.date] = entry;
-        state.selectedDate = imported.date;
-        loadEntryIntoForm();
-        persistState();
-        return;
-      }
-      if (imported.version !== 1 || !imported.entries || typeof imported.entries !== "object") throw new Error("bad schema");
-      const currentCount = Object.keys(state.entries || {}).length;
-      const importedCount = Object.keys(imported.entries).length;
-      if (currentCount && !confirm(`导入会用备份中的 ${importedCount} 天记录替换本机现有的 ${currentCount} 天记录。建议先导出当前数据。继续导入？`)) return;
-      const previouslyOwned = state.unlockedPacks || [];
-      state = normalizeState(imported);
-      markHistory.length = markFuture.length = 0;
-      syncUnlockedPacks(previouslyOwned);
-      renderPackShelf();
-      renderRibbon();
-      renderTrash();
-      renderBackupStatus();
-      selectedStickerId = null;
-      applyGlobalSettings();
-      loadEntryIntoForm();
-      notify("已载入备份，请留意保存状态");
-      persistState();
-    } catch {
-      notify("这个文件不是开页的备份，本机记录没有改动");
+function validBackupDate(key) {
+  return typeof key === "string" && /^\d{4}-\d{2}-\d{2}$/.test(key) && toDateKey(parseDate(key)) === key;
+}
+
+// A date map must never be an array. Its date properties would disappear
+// during JSON.stringify, even though a subsequent save appears to succeed.
+function validateBackup(data, singleDay) {
+  const record = value => value && typeof value === "object" && !Array.isArray(value);
+  const check = ok => { if (!ok) throw new Error("Invalid journal format"); };
+  check(record(data));
+  if (singleDay) check(validBackupDate(data.date) && data.entry?.mode);
+  else {
+    check(data.version === 1 && isDayMap(data.entries));
+    for (const key of ["selectedDate", "calendarFocusDate"]) {
+      if (data[key] != null) check(validBackupDate(data[key]));
     }
-  });
-  reader.readAsText(file);
+    if (data.health != null) check(record(data.health) && record(data.health.summaries ?? {}));
+    for (const key of ["customTemplates", "trash"]) {
+      if (data[key] != null) check(Array.isArray(data[key]) && data[key].every(record));
+    }
+  }
+  const entries = singleDay ? { [data.date]: data.entry } : data.entries;
+  for (const [key, entry] of Object.entries(entries)) {
+    check(validBackupDate(key) && record(entry) && Array.isArray(entry.pageGroups ?? []));
+    for (const page of [entry, ...(entry.pageGroups ?? [])]) {
+      check(record(page));
+      for (const field of ["mode", "title", "text", "html", "focus"]) {
+        if (field in page) check(typeof page[field] === "string");
+      }
+      for (const field of ["tasks", "stickers", "photos", "bullets", "fragments", "versions"]) {
+        if (field in page) check(Array.isArray(page[field]) && page[field].every(record));
+      }
+      if ("tags" in page) check(Array.isArray(page.tags) && page.tags.every(tag => typeof tag === "string"));
+      for (const field of ["week", "drafts", "marks", "modules"]) {
+        if (field in page) check(record(page[field]));
+      }
+    }
+    normalizeEntry(entry, key);
+  }
+}
+
+function renderRestoredBook() {
+  applyGlobalSettings();
+  loadEntryIntoForm();
+  renderPackShelf();
+  renderRibbon();
+  renderTrash();
+  renderBackupStatus();
+}
+
+async function restoreBackup(data) {
+  const singleDay = data?.date != null && data?.entry != null;
+  try {
+    validateBackup(data, singleDay);
+    if (!singleDay) normalizeState(data);
+  } catch {
+    return notify("备份格式不完整，未改动本册。请检查文件后再试");
+  }
+  settlePageTurn();
+  syncEntryFromForm();
+  if (hasPendingChanges && !flushState()) return notify("本册还没保存好，请保存成功后再导入");
+  const original = state;
+  const revision = knownStoredRevision;
+  if (singleDay && original.entries[data.date] && hasMeaningfulContent(original.entries[data.date], data.date)) {
+    return notify("这天已有记录，请新建一本手帐再导入日页");
+  }
+  const message = singleDay ? `把 ${data.date} 的手帐页导入${backupLabel(backupBook())}？不导入健康数据，其他日期不变。` :
+    backupConfirmation(data);
+  if (!confirm(message)) return;
+  delete data.backupSource;
+  const candidate = singleDay
+    ? { ...original, entries: { ...original.entries, [data.date]: data.entry }, selectedDate: data.date, calendarFocusDate: data.date }
+    : data;
+  candidate.unlockedPacks = [...new Set([...(candidate.unlockedPacks || []), ...(original.unlockedPacks || []), ...readStoredPacks()])];
+
+  // Stage media first. Keep the original book visible and its stored references
+  // intact until the IndexedDB transaction completes and the text fits on disk.
+  const oldSelection = selectedStickerId;
+  try {
+    const { pending } = serializeStateForStorage(candidate);
+    if (pending.size) {
+      await mediaTransaction("readwrite", store => pending.forEach((value, id) => store.put(value, id)));
+      pending.forEach((_, id) => persistedMediaIds.add(id));
+    }
+    if (state !== original || hasPendingChanges || knownStoredRevision !== revision || readStoredRevision() !== revision) {
+      return notify("导入期间手帐有新的改动，已暂停导入。请核对后重试");
+    }
+    state = candidate;
+    selectedStickerId = null;
+    renderRestoredBook();
+    if (!flushState()) throw new Error("Restore write failed");
+  } catch {
+    if (state === candidate) {
+      state = original;
+      selectedStickerId = oldSelection;
+      hasPendingChanges = false;
+      renderRestoredBook();
+      setSaveState(original.lastSavedAt ? "saved" : "ready");
+    }
+    return notify("未能导入，原手帐已保留。请检查文件和本机存储空间");
+  }
+  if (!singleDay) {
+    markHistory.length = markFuture.length = 0;
+    inkRedoByDate.clear();
+    autoVersionTimes.clear();
+  }
+  syncUnlockedPacks();
+  notify(singleDay ? "已导入日页并保存到本机" : "已恢复整本手帐并保存到本机");
+}
+
+async function importData(file) {
+  if (!file) return;
+  let data;
+  try {
+    data = JSON.parse(await file.text());
+  } catch {
+    return notify("无法读取这份备份，本册没有改动");
+  }
+  return restoreBackup(data);
 }
 
 function applyGlobalSettings() {
@@ -7166,6 +7918,9 @@ function applyAppearanceTokens() {
   style.setProperty("--cover-a", cover[0]);
   style.setProperty("--cover-b", cover[1]);
   style.setProperty("--cover-c", cover[2]);
+  // On pale custom leather, stamp with dark ink so the title and open hint remain legible.
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(cover[1].slice(i, i + 2), 16));
+  elements.body.dataset.foil = 0.2126 * r + 0.7152 * g + 0.0722 * b > 149 ? "ink" : "gold";
   style.setProperty("--paper", paper[0]);
   style.setProperty("--paper-edge", paper[1]);
   style.setProperty("--paper-rule", paper[2]);
@@ -7295,9 +8050,32 @@ function setPageIllustration(illustration) {
 
 let dockReturnFocus = null;
 
-function openMobilePanel(panel) {
-  if (!elements.rightDock.classList.contains("is-open")) dockReturnFocus = document.activeElement;
-  if (elements.actionToast?.classList.contains("is-intro")) elements.actionToast.classList.remove("is-visible", "has-action", "is-intro");
+// The narrow sidebar and the tools drawer can each cover the writing desk.
+// Closing one must not re-enable controls underneath the other.
+function syncWorkspaceInert() {
+  const dockOpen = elements.rightDock.classList.contains("is-open");
+  $(".workspace").inert = dockOpen || elements.body.classList.contains("is-sidebar-open");
+  $(".sidebar").inert = dockOpen;
+}
+
+function keepPanelFocus(event, panel) {
+  const items = $$("button, input, select, textarea, summary, a[href], [tabindex]", panel)
+    .filter(node => node.tabIndex >= 0 && !node.matches(":disabled") && !node.closest("[inert]") &&
+      node.getClientRects().length && getComputedStyle(node).visibility !== "hidden");
+  if (!items.length) return;
+  const edge = event.shiftKey ? items[0] : items.at(-1);
+  if (document.activeElement === edge || !panel.contains(document.activeElement)) {
+    event.preventDefault();
+    (event.shiftKey ? items.at(-1) : items[0]).focus();
+  }
+}
+
+function openMobilePanel(panel, trigger = document.activeElement) {
+  if (!elements.rightDock.classList.contains("is-open")) dockReturnFocus = trigger;
+  // Clear stale hints, but keep undo actions and save failures reachable.
+  if (elements.saveState?.dataset.state !== "error" && !elements.actionToast?.classList.contains("has-action")) {
+    elements.actionToast?.classList.remove("is-visible");
+  }
   const panelName = { stickers: "素材", templates: "内页", review: "回看", open: "设置与备份" }[panel] || "手帐工具";
   const panelTitle = $("#dockPanelTitle");
   if (panelTitle) panelTitle.textContent = panelName;
@@ -7311,25 +8089,25 @@ function openMobilePanel(panel) {
   elements.rightDock.classList.add("is-open");
   elements.rightDock.inert = false;
   elements.rightDock.setAttribute("aria-hidden", "false");
-  $(".workspace").inert = true;
-  $(".sidebar").inert = true;
+  syncWorkspaceInert();
   elements.rightDock.dataset.mobilePanel = panel;
   elements.body.dataset.dockPanel = panel;
   elements.dockOverlay.hidden = false;
   elements.body.classList.add("has-dock-open");
+  elements.rightDock.scrollTop = 0;
   $$('[data-open-mobile-panel]').forEach((button) => {
     button.classList.toggle("is-active", button.dataset.openMobilePanel === panel);
   });
   elements.dockCloseButton.focus({ preventScroll: true });
 }
 
-function toggleMobilePanel(panel) {
+function toggleMobilePanel(panel, trigger) {
   const isSameOpenPanel = elements.rightDock.classList.contains("is-open") && elements.rightDock.dataset.mobilePanel === panel;
   if (isSameOpenPanel) {
     closeMobilePanel();
     return;
   }
-  openMobilePanel(panel);
+  openMobilePanel(panel, trigger);
 }
 
 function toggleFocusMode(force) {
@@ -7347,13 +8125,15 @@ function closeMobilePanel() {
   elements.rightDock.classList.remove("is-open");
   elements.rightDock.inert = true;
   elements.rightDock.setAttribute("aria-hidden", "true");
-  $(".workspace").inert = false;
-  $(".sidebar").inert = false;
+  syncWorkspaceInert();
   elements.body.classList.remove("has-dock-open");
   delete elements.body.dataset.dockPanel;
   elements.dockOverlay.hidden = true;
   $$('[data-open-mobile-panel]').forEach((button) => button.classList.remove("is-active"));
-  if (wasOpen && dockReturnFocus?.isConnected) dockReturnFocus.focus({ preventScroll: true });
+  if (wasOpen && dockReturnFocus?.isConnected) {
+    const hidden = dockReturnFocus.getClientRects?.().length === 0;
+    (hidden ? $("#sidebarToggle") : dockReturnFocus)?.focus({ preventScroll: true });
+  }
 }
 
 function defaultMobilePage(mode) {
@@ -7910,6 +8690,66 @@ function clearInk() {
   });
 }
 
+function isTouchNotebook() {
+  return window.matchMedia("(pointer: coarse) and (max-width: 1100px)").matches;
+}
+
+// The OS may pan the visual viewport, resize the layout, or do both. Keep the
+// caret inside the visible part of this leaf without moving the whole book.
+function bindWritingViewport() {
+  const editor = elements.journalEditor;
+  const page = editor.closest(".paper-page");
+  const tray = $(".editor-toolbar");
+  const footer = $(".document-footer");
+  const viewport = window.visualViewport;
+  let frame;
+  function reset() {
+    elements.body.classList.remove("is-compact-writing", "is-short-writing");
+    page.style.removeProperty("--keyboard-overlap");
+    tray?.style.removeProperty("--more-room");
+  }
+  function update() {
+    frame = null;
+    if (document.activeElement !== editor || !(isTouchNotebook() || usesWideLeaf()) || viewport?.scale > 1.01) return reset();
+    const height = viewport?.height ?? window.innerHeight;
+    const top = viewport?.offsetTop ?? 0;
+    const bottom = top + height;
+    elements.body.classList.toggle("is-compact-writing", height <= 500 || window.innerHeight - height > 100);
+    elements.body.classList.toggle("is-short-writing", height < 260);
+    const bounds = page.getBoundingClientRect();
+    page.style.setProperty("--keyboard-overlap", Math.max(0, bounds.bottom - bottom) + "px");
+    // A selection often stays expanded while opening More. Size its scroll
+    // area before the collapsed-caret check so it clears the soft keyboard.
+    const trayBottom = tray && getComputedStyle(tray).visibility === "visible" ? tray.getBoundingClientRect().bottom : 0;
+    tray?.style.setProperty("--more-room", Math.max(56, bottom - trayBottom - 14) + "px");
+    const selection = window.getSelection();
+    if (!selection?.isCollapsed || !selection.rangeCount || !editor.contains(selection.anchorNode)) return;
+    const range = selection.getRangeAt(0);
+    let caret = range.getBoundingClientRect();
+    // An empty paragraph with only a line break can have a zero-size range.
+    if (!caret.height) caret = range.startContainer.childNodes[range.startOffset]?.getBoundingClientRect?.();
+    if (!caret?.height) return;
+    const high = Math.max(top, bounds.top, trayBottom) + 8;
+    const footerTop = footer?.offsetHeight ? footer.getBoundingClientRect().top : bottom;
+    const low = Math.min(bottom, bounds.bottom, footerTop) - 12;
+    if (caret.bottom > low) page.scrollTop += caret.bottom - low;
+    else if (caret.top < high && high + caret.height <= low) page.scrollTop -= high - caret.top;
+  }
+  function schedule() {
+    if (frame == null && document.activeElement === editor && (isTouchNotebook() || usesWideLeaf())) frame = requestAnimationFrame(update);
+  }
+  editor.addEventListener("focus", schedule);
+  editor.addEventListener("input", schedule);
+  document.addEventListener("selectionchange", schedule);
+  window.addEventListener("resize", schedule);
+  viewport?.addEventListener("resize", schedule);
+  viewport?.addEventListener("scroll", schedule);
+  editor.addEventListener("blur", () => {
+    reset();
+    if (elements.actionToast?.matches(".is-visible.is-hint") && isTouchNotebook()) scheduleToastHide(8000);
+  });
+}
+
 function bindEvents() {
   Object.entries(LAYOUT_LABELS).forEach(([value, label]) => {
     const option = document.createElement("option");
@@ -7920,6 +8760,13 @@ function bindEvents() {
   elements.bookmarkPageButton.addEventListener("click", togglePageBookmark);
   $$("[data-review-scope]").forEach((button) => button.addEventListener("click", () => setReviewScope(button.dataset.reviewScope)));
   [elements.reviewTypeFilter, elements.reviewTagFilter, elements.reviewStartDate, elements.reviewEndDate].forEach((input) => input.addEventListener("change", renderSearch));
+  elements.reviewFilterToggle.addEventListener("click", () => setReviewFiltersOpen(elements.reviewFilters.hidden));
+  elements.reviewFilters.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || event.isComposing || event.defaultPrevented) return;
+    event.preventDefault();
+    setReviewFiltersOpen(false);
+    elements.reviewFilterToggle.focus({ preventScroll: true });
+  });
   elements.reviewResetButton.addEventListener("click", resetReviewFilters);
   elements.reviewMoreButton.addEventListener("click", () => {
     const previousCount = elements.searchResults.children.length;
@@ -7976,20 +8823,46 @@ function bindEvents() {
     renderDailyPrompt();
     renderSpreadScope();
   });
+  elements.entryContext?.addEventListener("toggle", () => {
+    if (elements.entryContext.open) fitEntryContext();
+    else elements.entryContext.querySelector(".entry-context__content").scrollTop = 0;
+  });
+  window.addEventListener("resize", fitEntryContext);
+  window.visualViewport?.addEventListener("resize", fitEntryContext);
   elements.moodChips?.addEventListener("click", (event) => {
     const button = event.target.closest("[data-mood]");
     if (button) setMood(button.dataset.mood);
+  });
+  elements.moodChips?.addEventListener("keydown", event => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+    const choices = $$("[data-mood]", elements.moodChips);
+    const index = choices.indexOf(event.target);
+    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -4, ArrowDown: 4 }[event.key];
+    if (index < 0 || !step) return;
+    event.preventDefault();
+    const target = Math.abs(step) === 4
+      ? choices[Math.min(choices.length - 1, index < 4 ? index + 4 : index - 4)]
+      : choices[(index + step + choices.length) % choices.length];
+    target.focus();
+    setMood(target.dataset.mood);
   });
   elements.useDailyPromptButton?.addEventListener("click", useDailyPrompt);
   elements.nextDailyPromptButton?.addEventListener("click", nextDailyPrompt);
   elements.journalEditor.addEventListener("blur", syncEntryFromForm);
   // While typing, a phone shows the formatting row (as Notes does); otherwise the row stays folded away.
   elements.journalEditor.addEventListener("focus", () => elements.body.classList.add("is-writing"));
-  elements.journalEditor.addEventListener("blur", () => {
+  bindWritingViewport();
+  // Keyboard users can move between the writing surface and the More menu.
+  // Fold the tray only after focus has left both.
+  function leaveEditor() {
     window.setTimeout(() => {
-      if (document.activeElement !== elements.journalEditor) elements.body.classList.remove("is-writing");
+      if (document.activeElement === elements.journalEditor || elements.editorToolbar.contains(document.activeElement)) return;
+      $(".editor-more").open = false;
+      elements.body.classList.remove("is-writing");
     }, 120);
-  });
+  }
+  elements.journalEditor.addEventListener("blur", leaveEditor);
+  elements.editorToolbar.addEventListener("focusout", leaveEditor);
   // Back to the text tools as soon as the text is touched: after drawing, the editor may still hold
   // focus, so its focus event would not fire again.
   elements.journalEditor.addEventListener("pointerdown", () => {
@@ -8010,9 +8883,9 @@ function bindEvents() {
       selection.addRange(range);
     }
   });
-  elements.editorToolbar.addEventListener("pointerdown", (event) => {
-    // Keep the text selection when formatting from the document toolbar.
-    if (event.target.closest("[data-editor-command], [data-editor-insert]")) event.preventDefault();
+  elements.editorToolbar.addEventListener("mousedown", (event) => {
+    // Keep the selection without cancelling the touch click on WebKit.
+    if (event.target.closest("[data-editor-command], [data-editor-insert], .editor-more > summary")) event.preventDefault();
   });
   elements.editorToolbar.addEventListener("click", (event) => {
     const button = event.target.closest("button");
@@ -8022,22 +8895,13 @@ function bindEvents() {
     button.closest(".editor-more")?.removeAttribute("open");
   });
 
-  elements.tagInput.addEventListener("keydown", (event) => {
-    if (event.key === "Enter" || event.key === ",") {
-      event.preventDefault();
-      addTag();
-    }
+  bindEntryDrafts();
+  $("#addTagButton")?.addEventListener("click", () => {
+    if (elements.tagInput.value.trim()) addTag();
+    else elements.tagInput.focus();
   });
-  elements.tagInput.addEventListener("blur", addTag);
-
   elements.addFragmentButton.addEventListener("click", addFragment);
-  elements.fragmentInput.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") addFragment();
-  });
   elements.addBulletButton.addEventListener("click", addBullet);
-  elements.bulletInput.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") addBullet();
-  });
   elements.syncBulletsButtons.forEach((button) => {
     button.addEventListener("click", syncBulletsToEditor);
   });
@@ -8053,14 +8917,13 @@ function bindEvents() {
 
   $$(".prompt-row button").forEach((button) => {
     button.addEventListener("click", () => {
+      elements.entryContext.open = false;
       insertEditorHtml(`<p>${escapeHtml(button.dataset.prompt)}</p>`);
+      renderDailyPrompt();
     });
   });
 
   elements.addTaskButton.addEventListener("click", addTask);
-  elements.taskInput.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") addTask();
-  });
 
   elements.habitInputs.forEach((input) => {
     input.addEventListener("change", () => {
@@ -8226,9 +9089,8 @@ function bindEvents() {
       event.dataTransfer.setData("text/plain", sample.dataset.sticker);
     });
     sample.addEventListener("click", () => {
-      const spread = elements.journalSpread.getBoundingClientRect();
-      addSticker(sample.dataset.sticker, spread.width / 2 - 40, 120);
-      if (window.matchMedia("(max-width: 760px)").matches) closeMobilePanel();
+      addSticker(sample.dataset.sticker);
+      if (window.matchMedia("(max-width: 1100px)").matches) closeMobilePanel();
     });
   });
   elements.stickerCategoryTabs?.addEventListener("click", (event) => {
@@ -8244,8 +9106,11 @@ function bindEvents() {
       sample.hidden = filter !== "all" && sample.dataset.stickerCategory !== filter;
     });
     elements.stickerPalette.hidden = filter === "packs";
+    elements.stickerPalette.classList.toggle("is-filtered", filter !== "all");
     const shelf = document.getElementById("packShelf");
     if (shelf) shelf.hidden = !packApi() || (filter !== "all" && filter !== "packs");
+    // Switching from deep in a long list should reveal the first item.
+    elements.rightDock.scrollTop = 0;
   });
 
   elements.journalSpread.addEventListener("dragover", (event) => event.preventDefault());
@@ -8258,23 +9123,23 @@ function bindEvents() {
 
   window.addEventListener("pointermove", moveSticker);
   window.addEventListener("pointerup", endStickerMove);
+  window.addEventListener("pointercancel", endStickerMove);
   window.addEventListener("keydown", (event) => {
     // While the cover is closed, the notebook under it does not take shortcuts.
-    if (preparedBook || event.target.closest?.("dialog")) return;
+    if (preparedBook || elements.body.dataset.book !== "open" || event.defaultPrevented ||
+        event.isComposing || event.keyCode === 229 || event.target.closest?.("dialog")) return;
     const target = event.target;
     const isEditing = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target?.isContentEditable;
-    if ((event.key === "Delete" || event.key === "Backspace") && selectedStickerId && !isEditing) {
-      deleteSelectedSticker();
-    }
-    if (event.key === "Escape") {
-      closeMobilePanel();
-      if (elements.body.classList.contains("is-focus-mode")) toggleFocusMode(false);
-      if (elements.body.classList.contains("is-ink-focus")) setInkFocus(false);
+    const panelOpen = elements.rightDock.classList.contains("is-open") || elements.body.classList.contains("is-sidebar-open");
+    if (panelOpen) {
+      // WebKit may interpret a plain Backspace outside a text field as Back.
+      if (event.key === "Backspace" && !isEditing && !event.metaKey && !event.ctrlKey && !event.altKey) event.preventDefault();
+      return;
     }
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
       event.preventDefault();
       openMobilePanel("review");
-      window.setTimeout(() => elements.searchInput.focus(), 50);
+      elements.searchInput.focus({ preventScroll: true });
     }
     if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === "f") {
       event.preventDefault();
@@ -8282,11 +9147,15 @@ function bindEvents() {
     }
     // Date shortcuts only act outside text fields: there, arrows and Option+arrows move the caret.
     const isFormControl = isEditing || target instanceof HTMLSelectElement || target?.closest?.("[role=radiogroup]");
-    const panelOpen = elements.rightDock.classList.contains("is-open");
-    if (!isFormControl && !panelOpen && !event.metaKey && !event.ctrlKey && !event.isComposing) {
+    if (!isFormControl && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
+      if ((event.key === "Delete" || event.key === "Backspace") && selectedStickerId &&
+          !target.closest?.(".sidebar, .document-chrome, .document-footer, details[open]")) {
+        event.preventDefault();
+        deleteSelectedSticker();
+      }
       if (event.key === "ArrowLeft") { event.preventDefault(); shiftDate(-1); }
       if (event.key === "ArrowRight") { event.preventDefault(); shiftDate(1); }
-      if (!event.altKey && !event.shiftKey && event.key.toLowerCase() === "t") goToToday();
+      if (event.key.toLowerCase() === "t") goToToday();
     }
   });
 
@@ -8294,7 +9163,7 @@ function bindEvents() {
     button.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
-      toggleMobilePanel(button.dataset.openMobilePanel);
+      toggleMobilePanel(button.dataset.openMobilePanel, button);
     });
   });
   const settingsGroups = $$("[data-panel=\"open\"] > .settings-group", elements.rightDock);
@@ -8320,7 +9189,8 @@ function bindEvents() {
 
   document.addEventListener("click", (event) => {
     const path = event.composedPath();
-    if (path.includes(document.getElementById("packDialog"))) return;
+    // Buttons in a modal act on that dialog, including when they return to the drawer.
+    if (event.target.closest("dialog")) return;
     const clickedDock = path.includes(elements.rightDock);
     const clickedTool = Boolean(event.target.closest("[data-open-mobile-panel]"));
     const clickedViewNav = Boolean(event.target.closest("[data-view-target]"));
@@ -8434,16 +9304,33 @@ function bindInstallPrompt() {
 function bindWorkspaceShell() {
   elements.saveNowButton.addEventListener("click", saveNow);
   $("#saveBackupButton").addEventListener("click", exportData);
-  $("#openSampleButton")?.addEventListener("click", openSamplePage);
+  // An example is a read-only loose leaf. Never create or replace a real date.
+  const guide = $("#guideDialog");
+  for (const button of $$("#openSampleButton, #promptSampleButton")) {
+    button.addEventListener("click", () => {
+      guide.showModal();
+      guide.scrollTop = 0;
+    });
+  }
+  $("#guideStickers").addEventListener("click", () => {
+    guide.close();
+    if (elements.rightDock.classList.contains("is-open")) closeMobilePanel();
+    openMobilePanel("stickers", $(".insert-tools [data-open-mobile-panel=stickers]"));
+  });
   document.addEventListener("keydown", handleSaveShortcut);
   const toggle = $("#sidebarToggle");
   const scrim = $("#sidebarScrim");
   const compact = window.matchMedia("(max-width: 1100px)");
+  const sidebar = $("#notebookSidebar");
   const setSidebarOpen = (open) => {
+    const wasInside = sidebar.contains(document.activeElement);
     elements.body.classList.toggle("is-sidebar-open", compact.matches && open);
     elements.body.classList.toggle("is-sidebar-collapsed", !compact.matches && !open);
     scrim.hidden = !compact.matches || !open;
     toggle.setAttribute("aria-expanded", String(open));
+    syncWorkspaceInert();
+    if (compact.matches && open) $("#returnToNotebook").focus({ preventScroll: true });
+    else if (!open && wasInside) toggle.focus({ preventScroll: true });
   };
   toggle.addEventListener("click", () => {
     const open = compact.matches
@@ -8462,9 +9349,11 @@ function bindWorkspaceShell() {
     closeMobilePanel();
     if (compact.matches) setSidebarOpen(false);
   });
-  $("#notebookSidebar").addEventListener("click", (event) => {
+  // The panel button stops bubbling. Retire the slide-over before its own
+  // handler opens a second panel, or the scrim and keyboard trap stay behind.
+  sidebar.addEventListener("click", (event) => {
     if (compact.matches && event.target.closest(".mini-days button, .recent-list button, [data-open-mobile-panel]")) setSidebarOpen(false);
-  });
+  }, true);
   const details = $$(".page-meta details");
   details.forEach((detail) => detail.addEventListener("toggle", () => {
     if (detail.open) details.forEach((other) => { if (other !== detail) other.open = false; });
@@ -8476,177 +9365,37 @@ function bindWorkspaceShell() {
     if (!event.target.closest(".editor-more")) $(".editor-more").open = false;
   });
   document.addEventListener("keydown", (event) => {
-    if (event.target.closest?.("dialog")) return;
-    if (event.key === "Tab" && elements.rightDock.classList.contains("is-open")) {
-      const focusable = Array.from(elements.rightDock.querySelectorAll("button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea, summary, a[href]")).filter((node) => node.getClientRects().length);
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
-      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
-    }
+    if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.target.closest?.("dialog")) return;
+    const dockOpen = elements.rightDock.classList.contains("is-open");
+    const sideOpen = elements.body.classList.contains("is-sidebar-open");
+    if (event.key === "Tab" && (dockOpen || sideOpen)) return keepPanelFocus(event, dockOpen ? elements.rightDock : sidebar);
     if (event.key !== "Escape") return;
-    if ($("#saveDetails").open) {
-      $("#saveDetails").open = false;
-      $("#saveDetails summary").focus();
-    }
-    details.forEach((detail) => { detail.open = false; });
-    setInkOptionsExpanded(false);
-    if (compact.matches && elements.body.classList.contains("is-sidebar-open")) {
+    // Escape dismisses only the topmost surface. A search inside focus mode
+    // returns to the same writing view, including any open page attachments.
+    if (dockOpen) return closeMobilePanel();
+    if (sideOpen) {
       setSidebarOpen(false);
       toggle.focus();
+      return;
     }
+    const disclosure = event.target.closest?.("details[open]") ||
+      $(".editor-more[open], #saveDetails[open], .page-meta details[open], #entryContext[open]") ||
+      (elements.pageExtras?.open && event.target === document.body ? elements.pageExtras : null);
+    if (disclosure) {
+      disclosure.open = false;
+      disclosure.querySelector("summary")?.focus({ preventScroll: true });
+      return;
+    }
+    if (elements.journalSpread.classList.contains("is-ink-options-open")) {
+      setInkOptionsExpanded(false);
+      return elements.inkOptionsToggle.focus({ preventScroll: true });
+    }
+    if (elements.body.classList.contains("is-ink-focus")) return setInkFocus(false);
+    if (elements.body.classList.contains("is-focus-mode")) toggleFocusMode(false);
   });
   setSidebarOpen(!compact.matches);
   elements.rightDock.inert = !elements.rightDock.classList.contains("is-open");
   elements.rightDock.setAttribute("aria-hidden", String(elements.rightDock.inert));
-}
-
-// ---- The sample page ----
-// A first-time journal gets one written page, dated yesterday, that shows what a page can hold: text,
-// a to-do, a loose note, a tag, a mood, a stamp, a sticker and some handwriting. It is an ordinary page
-// (it can be edited or deleted) marked `sample`, and it is offered once, when the notebook first opens.
-const SAMPLE_PAGE_HTML = [
-  '<p class="op-lead">一本放在手机和电脑里的手帐。这一页是它的使用说明，读完可以留着，也可以删去。</p>',
-  '<ol class="op-guide">',
-  "<li><strong>翻开与合上</strong><span>每次打开先看到封面，轻点即可翻开；顶栏的书本图标将它合上。</span></li>",
-  "<li><strong>一日一页</strong><span>顶栏的箭头前后翻阅，「今天」回到当日；一页写不下，底部「续页」再添两页。</span></li>",
-  "<li><strong>书写与手绘</strong><span>顶部工具栏选「键入」就能打字，选「钢笔」「荧光笔」就能在任何一页上写写画画，「橡皮」擦掉整笔。</span></li>",
-  "<li><strong>周计划与月计划</strong><span>在顶栏切换，与日记同在一本之中。</span></li>",
-  "<li><strong>更换内页</strong><span>「内页样式」中有阅读札记、旅途、拼贴与同日五年，纸面亦可选点阵、横线或方格。</span></li>",
-  "<li><strong>贴纸与素材</strong><span>在「素材」中轻点即贴上页面，按住可以移动。</span></li>",
-  "</ol>",
-  "<blockquote>你写下的一切只保存在这台设备上，不会上传。更换设备之前，请在「设置与备份」中导出一份完整备份。</blockquote>",
-  '<p class="op-sign">开页</p>',
-].join("");
-
-let sampleIntroPending = false;
-
-function sampleStroke(seed, points, brush = "fountain", size = 4) {
-  return {
-    mode: "pen",
-    brush,
-    color: "#35413a",
-    size,
-    seed,
-    points: points.map(([x, y, pressure = 0.55], index) => ({ x, y, pressure, index, tiltX: 0, tiltY: 0, twist: 0 })),
-  };
-}
-
-// The right page's handwriting: a sprig drawn in fine liner, a stem with leaves set alternately along it,
-// in keeping with the notebook's botanical prints.
-function sampleStrokes() {
-  const stem = (t) => {
-    const [x0, y0, x1, y1, x2, y2] = [560, 1120, 300, 820, 470, 360];
-    const u = 1 - t;
-    return [u * u * x0 + 2 * u * t * x1 + t * t * x2, u * u * y0 + 2 * u * t * y1 + t * t * y2];
-  };
-  const tangent = (t) => {
-    const [ax, ay] = stem(Math.max(0, t - 0.01));
-    const [bx, by] = stem(Math.min(1, t + 0.01));
-    const length = Math.hypot(bx - ax, by - ay) || 1;
-    return [(bx - ax) / length, (by - ay) / length];
-  };
-  const strokes = [];
-  const stemPoints = [];
-  for (let step = 0; step <= 48; step += 1) {
-    const t = step / 48;
-    const [x, y] = stem(t);
-    stemPoints.push([x, y, 0.62 - 0.32 * t]);
-  }
-  strokes.push(sampleStroke(24681357, stemPoints, "monoline", 3.2));
-  [0.18, 0.3, 0.42, 0.54, 0.66, 0.78, 0.9].forEach((t, index) => {
-    const [bx, by] = stem(t);
-    const [tx, ty] = tangent(t);
-    const side = index % 2 ? 1 : -1;
-    // The leaf leans 48° off the stem, towards its tip, and shortens towards the top.
-    const angle = (side * 48 * Math.PI) / 180;
-    const dx = tx * Math.cos(angle) - ty * Math.sin(angle);
-    const dy = tx * Math.sin(angle) + ty * Math.cos(angle);
-    const nx = -dy;
-    const ny = dx;
-    const length = 132 * (1 - 0.45 * t);
-    const width = length * 0.44;
-    const outline = [];
-    for (let step = 0; step <= 20; step += 1) {
-      const s = step / 20;
-      const bulge = (Math.sin(Math.PI * s) * width) / 2;
-      outline.push([bx + dx * length * s + nx * bulge, by + dy * length * s + ny * bulge, 0.5]);
-    }
-    for (let step = 19; step >= 0; step -= 1) {
-      const s = step / 20;
-      const bulge = (Math.sin(Math.PI * s) * width) / 2;
-      outline.push([bx + dx * length * s - nx * bulge, by + dy * length * s - ny * bulge, 0.5]);
-    }
-    strokes.push(sampleStroke(13572468 + index, outline, "monoline", 2.6));
-    // The midrib, two thirds of the way along.
-    strokes.push(sampleStroke(97531864 + index, [[bx, by, 0.4], [bx + dx * length * 0.66, by + dy * length * 0.66, 0.3]], "monoline", 1.8));
-  });
-  return strokes;
-}
-
-function buildSamplePage(key) {
-  const entry = createEntry(key);
-  Object.assign(entry, {
-    sample: true,
-    title: "欢迎使用开页",
-    html: SAMPLE_PAGE_HTML,
-    text: "",
-    mood: "calm",
-    stamp: "晴",
-    tags: ["示范"],
-    tasks: [
-      { id: crypto.randomUUID(), text: "读完使用说明", done: true },
-      { id: crypto.randomUUID(), text: "翻到今天，写下第一句", done: false },
-    ],
-    fragments: [{ id: crypto.randomUUID(), text: "一闪而过的念头，先贴在这里，不打断正文。", createdAt: new Date().toISOString() }],
-    stickers: [{ id: crypto.randomUUID(), type: "tape-kraft", text: STICKERS["tape-kraft"].text, className: STICKERS["tape-kraft"].className, x: 214, y: 12, rotate: -1.5 }],
-    strokes: sampleStrokes(),
-  });
-  normalizeEntry(entry, key);
-  syncPageGroup(entry, key);
-  return entry;
-}
-
-function sampleDateKey() {
-  const date = parseDate(todayKey());
-  date.setDate(date.getDate() - 1);
-  return toDateKey(date);
-}
-
-// Only for a journal that has never been saved: nothing is ever added to existing writing.
-function seedSamplePageIfFirstRun() {
-  let stored = null;
-  try {
-    stored = localStorage.getItem(STORAGE_KEY);
-  } catch {
-    return;
-  }
-  if (stored || state.sampleSeeded || Object.keys(state.entries).length) return;
-  const key = sampleDateKey();
-  state.entries[key] = buildSamplePage(key);
-  state.sampleSeeded = true;
-  sampleIntroPending = true;
-  persistState();
-}
-
-function findSamplePageKey() {
-  return Object.keys(state.entries).find((key) => state.entries[key]?.sample) || "";
-}
-
-function openSamplePage() {
-  let key = findSamplePageKey();
-  if (!key) {
-    key = sampleDateKey();
-    // Never over a page that already has writing on it.
-    if (state.entries[key] && hasMeaningfulContent(state.entries[key], key)) {
-      notify("昨天那页已经有内容，示范页没有放进去");
-      return;
-    }
-    state.entries[key] = buildSamplePage(key);
-    persistState();
-  }
-  closeMobilePanel();
-  navigateToCalendarPage(key, "day");
 }
 
 // Once a journal has been written in on seven days, the notebook mentions, once per device, that its
@@ -8655,7 +9404,7 @@ const SUPPORT_NUDGE_KEY = "openpages.support.nudged";
 const SUPPORT_NUDGE_DAYS = 7;
 
 function suggestSupportOnce() {
-  if (!SUPPORT_URL || sampleIntroPending || state.unlockedPacks?.length) return;
+  if (!SUPPORT_URL || state.unlockedPacks?.length) return;
   try {
     if (localStorage.getItem(SUPPORT_NUDGE_KEY)) return;
   } catch {
@@ -8678,20 +9427,8 @@ function suggestSupportOnce() {
   }, 1800);
 }
 
-// Offered once, after the cover of a brand-new journal first opens.
-function introduceSamplePage() {
-  if (!sampleIntroPending) return;
-  sampleIntroPending = false;
-  window.setTimeout(() => {
-    if (elements.rightDock.classList.contains("is-open") || $("dialog[open]")) return;
-    notify("第一次来？昨天那页是一份示范，看看都能做什么", { label: "去看看", run: openSamplePage });
-    elements.actionToast.classList.add("is-intro");
-  }, 500);
-}
-
 async function startApp() {
   await hydrateStoredMedia();
-  if (!bookId) seedSamplePageIfFirstRun();
   applyGlobalSettings();
   setSaveState(state.lastSavedAt ? "saved" : "ready");
   bindInstallPrompt();
@@ -8708,7 +9445,6 @@ async function startApp() {
   renderRibbon();
   if (!shouldShowCover()) {
     openNotebookWithoutCover();
-    introduceSamplePage();
     suggestSupportOnce();
   } else scheduleBookPreparation(900);
   window.addEventListener("resize", discardPreparedBook);

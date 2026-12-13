@@ -81,6 +81,40 @@ test("closing the drawer restores the trigger focus and editing", () => {
   assert.equal(nodes.get("#rightDock").inert, true);
 });
 
+test("closing a tools drawer over the compact sidebar keeps the paper inactive", () => {
+  const { run, nodes } = app();
+  run('elements.body.classList.add("is-sidebar-open"); openMobilePanel("stickers"); closeMobilePanel();');
+  assert.equal(nodes.get(".workspace").inert, true);
+  assert.equal(nodes.get(".sidebar").inert, false);
+  run('elements.body.classList.remove("is-sidebar-open"); syncWorkspaceInert();');
+  assert.equal(nodes.get(".workspace").inert, false);
+});
+
+test("Tab wraps within a panel, skipping hidden and disabled controls in both directions", () => {
+  const { run, document, context } = app();
+  const controls = ["disabled", "first", "middle", "last", "hidden"].map(name => ({
+    tabIndex: 0, matches: () => name === "disabled", closest: () => null,
+    getClientRects: () => name === "hidden" ? [] : [{}],
+    focus() { document.activeElement = this; },
+  }));
+  context.panel = { querySelectorAll: () => controls, contains: item => controls.includes(item) };
+  context.getComputedStyle = () => ({ visibility: "visible" });
+  let prevented = 0;
+  context.event = { preventDefault: () => ++prevented, shiftKey: false };
+  const tab = () => run("keepPanelFocus(event, panel)");
+  tab();
+  assert.equal(document.activeElement, controls[1]);
+  context.event.shiftKey = true;
+  tab();
+  assert.equal(document.activeElement, controls[3]);
+  context.event.shiftKey = false;
+  tab();
+  assert.equal(document.activeElement, controls[1]);
+  controls[2].focus();
+  tab();
+  assert.equal(prevented, 3);
+});
+
 test("old bitmap handwriting keeps its original aspect ratio", () => {
   const { run, context } = app();
   let drawArguments;
@@ -123,6 +157,34 @@ test("the new shell is included in build and offline assets", () => {
   for (const name of ["index.html", "scripts/build-web.mjs", "service-worker.js"]) assert.ok(read(name).includes("app.css"), name);
 });
 
+test("card export uses only decorative stickers, in order, up to six", () => {
+  const { run } = app();
+  const cells = run(`
+    packItem = type => type === "ticket-private" ? { fields: ["name"] } : null;
+    const pictures = [{type:"art-sakura"}, {type:"photo"}, {type:"ticket-private"}, {type:"art-mountain"}];
+    const decor = cardDecorations(pictures);
+    decor.map(item => Object.keys(STICKERS)[item.cell]).join(",");
+  `);
+  assert.equal(cells, "art-sakura,art-mountain");
+  assert.equal(run("cardDecorations(Array(8).fill(pictures[0])).length"), 6);
+  assert.ok(read("service-worker.js").includes("./assets/card-stickers.webp"));
+});
+
+test("ink at the bottom of a tall page stays in the card's drawing area", () => {
+  const { run } = app();
+  const centered = run(`
+    const ctx = { save() {}, restore() {}, translate(x,y) { this.x = x; this.y = y; } };
+    const points = [];
+    drawMark = (brush, stroke, size) => {
+      for (const [x,y] of stroke.p) points.push([brush.x + x * size, brush.y + y * size]);
+    };
+    drawCardInk(ctx, [{aspect: 2.35, p: [[0.19,2.33], [0.57,2.33]]}], 1050);
+    points.length === 2 && points.every(([x,y]) => x > 90 && x < 990 && y > 230 && y < 1050)
+      && points[1][0] - points[0][0] > 250;
+  `);
+  assert.equal(centered, true);
+});
+
 test("core brand text colors meet 4.5:1 on their intended surfaces", () => {
   const css = read("app.css");
   const color = (token) => css.match(new RegExp(`${token}: (#[0-9a-f]{6})`))[1];
@@ -130,5 +192,12 @@ test("core brand text colors meet 4.5:1 on their intended surfaces", () => {
   for (const [text, surface] of [["--op-forest", "--op-white"], ["--op-gray", "--op-white"], ["--op-ink", "--op-mist"]]) {
     const values = [luminance(color(text)), luminance(color(surface))].sort((a, b) => b - a);
     assert.ok((values[0] + .05) / (values[1] + .05) >= 4.5, text);
+  }
+  const { run } = app();
+  for (const [tone, [paper]] of Object.entries(run("PAPER_TOKENS"))) {
+    for (const token of ["--ink-muted", "--ink-hint"]) {
+      const contrast = (luminance(paper) + .05) / (luminance(color(token)) + .05);
+      assert.ok(contrast >= 4.5, `${tone} ${token}: ${contrast}`);
+    }
   }
 });

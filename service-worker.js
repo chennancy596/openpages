@@ -1,4 +1,4 @@
-const CACHE_NAME = "openpages-v169-weekend";
+const CACHE_NAME = "openpages-v172-refined";
 const ASSETS = [
   "./",
   "./index.html",
@@ -16,6 +16,8 @@ const ASSETS = [
   "./assets/icon-192.png",
   "./assets/apple-touch-icon.png",
   "./assets/icon.svg",
+  "./assets/page-illustration-kissa.svg",
+  "./assets/card-stickers.webp",
   "./assets/openpages-mark.svg",
   "./assets/paper-fiber.png",
   "./assets/linen-weave.png",

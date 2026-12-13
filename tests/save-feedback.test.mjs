@@ -37,14 +37,27 @@ function app() {
   return { run, nodes, storage, timers };
 }
 
+test("a legacy array of days cannot silently swallow new writing or replace a healthy tab", () => {
+  const { storage, run } = app();
+  storage.value = JSON.stringify({ version: 1, selectedDate: "2026-09-05", entries: [], coverTheme: "olive" });
+  assert.equal(run("parseStoredJournal(localStorage.getItem(STORAGE_KEY))"), null);
+  run('state = loadState(); currentEntry().text = "新写的日记"; persistState();');
+  assert.equal(run("flushState()"), true);
+  const restored = JSON.parse(storage.value);
+  assert.equal(restored.entries["2026-09-05"].text, "新写的日记");
+  assert.equal(restored.coverTheme, "olive");
+});
+
 test("pending changes are not reported as saved before the write", () => {
   const { run, nodes, storage, timers } = app();
   run('currentEntry().text = "一页记录"; persistState();');
   assert.equal(nodes.get("#saveState").dataset.state, "saving");
+  assert.equal(nodes.get("#saveState").dataset.short, "存入中");
   assert.equal(storage.value, null);
   assert.equal(run("hasPendingChanges"), true);
   [...timers.values()][0]();
   assert.equal(nodes.get("#saveState").textContent, "已保存到本机");
+  assert.equal(nodes.get("#saveState").dataset.short, "已存");
   assert.equal(run("hasPendingChanges"), false);
   assert.equal(JSON.parse(storage.value).entries["2026-09-05"].text, "一页记录");
 });
@@ -67,6 +80,7 @@ test("a failed write keeps the last successful data and time, and exposes retry"
   assert.equal(run("state.lastSavedAt"), time);
   assert.equal(run("hasPendingChanges"), true);
   assert.equal(nodes.get("#saveState").dataset.state, "error");
+  assert.equal(nodes.get("#saveState").dataset.short, "未存");
   assert.equal(nodes.get("#saveNowButton").textContent, "重试保存");
   assert.match(nodes.get("#saveDetailsNote").textContent, /不要关闭/);
 });

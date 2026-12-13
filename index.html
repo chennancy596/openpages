@@ -17,7 +17,7 @@
     <link rel="icon" href="./assets/openpages-mark.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="./assets/apple-touch-icon.png" />
     <link rel="manifest" href="./manifest.webmanifest" />
-    <link rel="stylesheet" href="./app.css?v=20261213-ticket" />
+    <link rel="stylesheet" href="./app.css?v=20261213-refined" />
   </head>
   <body class="editor-shell" data-input-mode="write" data-view="today" data-page="dot" data-theme="daylight" data-book="closed">
     <svg class="icon-sprite" aria-hidden="true">
@@ -133,10 +133,10 @@
         </a>
 
         <nav class="library-nav" aria-label="手帐导航">
-          <button type="button" id="bookshelf"><svg><use href="#icon-book"></use></svg><span>切换手帐</span></button>
-          <button type="button" id="shadeMobile"><svg><use href="#icon-lock"></use></svg><span>隐私帘</span></button>
           <button type="button" class="is-current" id="returnToNotebook"><svg><use href="#icon-book"></use></svg><span>我的手帐</span></button>
           <button type="button" data-open-mobile-panel="review"><svg><use href="#icon-search"></use></svg><span>全部记录</span></button>
+          <button type="button" id="bookshelf"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h5v16H3zM8 4h5v16H8zM14 5l4-1 3 15-4 1zM3 9h5m0 7h5"/></svg><span>切换手帐</span></button>
+          <button type="button" id="shadeMobile"><svg><use href="#icon-lock"></use></svg><span>隐私帘</span></button>
           <a href="./assets/weekend/" class="journey-shortcut" target="_blank" rel="noopener"><svg aria-hidden="true"><use href="#icon-print"></use></svg>旅行纪念票</a>
         </nav>
         <details class="date-browser">
@@ -321,8 +321,8 @@
             </div>
           </div>
           <div class="insert-tools">
-            <button type="button" data-open-mobile-panel="stickers" title="贴纸与素材"><svg><use href="#icon-sticker"></use></svg><span>素材</span></button>
-            <button type="button" data-open-mobile-panel="templates" title="选择当前页面的内页样式"><svg><use href="#icon-grid"></use></svg><span>内页样式</span></button>
+            <button type="button" data-open-mobile-panel="stickers" aria-label="贴纸与素材" title="贴纸与素材"><svg><use href="#icon-sticker"></use></svg><span>素材</span></button>
+            <button type="button" data-open-mobile-panel="templates" aria-label="内页样式" title="选择当前页面的内页样式"><svg><use href="#icon-grid"></use></svg><span>内页样式</span></button>
           </div>
         </div>
         </div>
@@ -336,10 +336,16 @@
               <span class="closed-cover__clip" aria-hidden="true"></span>
               <span class="closed-cover__stitch" aria-hidden="true"></span>
               <span class="closed-cover__strap" aria-hidden="true"><span class="closed-cover__snap"></span></span>
-              <span class="closed-cover__stamp" aria-hidden="true">OP</span>
+              <span class="closed-cover__stamp" aria-hidden="true">
+                <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linejoin="round" stroke-linecap="round">
+                  <path d="M24 15Q17 9 7 10v24q10-1 17 5 7-6 17-5V10q-10-1-17 5v24M3 14v24q11-1 18 4m6 0q7-5 18-4V14"/>
+                  <path d="M31 11.4V25l3-2.5 3 2.5V10" fill="currentColor" stroke="none"/>
+                </svg>
+              </span>
               <span class="closed-cover__label">
-                <strong>OpenPages</strong>
-                <small>打开封面</small>
+                <strong>开页</strong>
+                <span lang="en">OpenPages</span>
+                <small>翻开手帐 <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></small>
               </span>
             </button>
             <span class="notebook-cover" aria-hidden="true"></span>
@@ -380,7 +386,10 @@
                 </summary>
                 <div class="entry-context__content">
                   <div class="mood-select">
-                    <span id="moodLabel">心情</span>
+                    <div class="context-heading">
+                      <span id="moodLabel">心情</span>
+                      <small>再次点选可取消</small>
+                    </div>
                     <input type="hidden" id="moodSelect" value="" />
                     <div class="mood-chips" id="moodChips" role="radiogroup" aria-labelledby="moodLabel">
                       <button type="button" role="radio" aria-checked="false" data-mood="sunny">晴朗</button>
@@ -392,18 +401,21 @@
                       <button type="button" role="radio" aria-checked="false" data-mood="tense">紧绷</button>
                     </div>
                   </div>
-                  <div class="prompt-row">
+                  <section class="tag-panel" aria-label="标签">
+                    <label class="context-heading" for="tagInput">标签</label>
+                    <div class="tag-input-row">
+                      <span aria-hidden="true">#</span>
+                      <input id="tagInput" aria-label="标签名称" placeholder="例如旅行、学习" enterkeyhint="done" />
+                      <button id="addTagButton" type="button" aria-label="添加页签">添加</button>
+                    </div>
+                    <div class="tag-list" id="tagList" aria-live="polite"></div>
+                  </section>
+                  <div class="prompt-row" role="group" aria-label="写作提示">
+                    <div class="context-heading"><span>写作提示</span><small>点选插入正文</small></div>
                     <button type="button" data-prompt="今天最想记住的一刻是：">记一刻</button>
                     <button type="button" data-prompt="此刻我正在感谢：">感谢</button>
                     <button type="button" data-prompt="明天想留给自己的提示：">给明天</button>
                   </div>
-                  <section class="tag-panel" aria-label="页签">
-                    <div class="tag-input-row">
-                      <svg><use href="#icon-spark"></use></svg>
-                      <input id="tagInput" placeholder="添加页签，例如：旅行、学习、情绪" />
-                    </div>
-                    <div class="tag-list" id="tagList"></div>
-                  </section>
                 </div>
               </details>
 
@@ -435,7 +447,8 @@
                 <p id="dailyPromptText"></p>
                 <div class="daily-prompt__actions">
                   <button type="button" id="useDailyPromptButton">用这句开头</button>
-                  <button type="button" id="nextDailyPromptButton">换一个</button>
+                  <button type="button" id="nextDailyPromptButton"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10a8.2 8.2 0 1 0-.9 6M20 4v6h-6"/></svg>换一个</button>
+                  <button type="button" id="promptSampleButton" aria-haspopup="dialog" hidden>看示范</button>
                 </div>
               </section>
 
@@ -447,6 +460,7 @@
                   contenteditable="true"
                   role="textbox"
                   aria-label="文字手帐"
+                  aria-multiline="true"
                   data-placeholder="写下今天的片段、清单、灵感或碎碎念。"
                 ></div>
                 <textarea id="journalText" hidden></textarea>
@@ -604,7 +618,7 @@
           <div class="save-controls" aria-label="保存与备份">
             <details class="save-details" id="saveDetails">
               <summary aria-label="查看保存详情">
-                <span class="save-state" id="saveState" data-state="ready" role="status" aria-live="polite">等待记录</span>
+                <span class="save-state" id="saveState" data-state="ready" data-short="本机" role="status" aria-live="polite">等待记录</span>
               </summary>
               <div class="save-details__panel">
                 <strong>本机保存</strong>
@@ -621,7 +635,7 @@
                   <div class="trash-list page-history__list" id="pageHistoryList"></div>
                   <button type="button" id="savePageVersionButton">手动留存当前版本</button>
                 </details>
-                <p id="saveDetailsNote">清除浏览器数据会移除本机记录。备份文件可另行保留。</p>
+                <p id="saveDetailsNote">清除浏览器数据会移除本机记录。整本备份包含未提交的草稿，请妥善保管。</p>
                 <button type="button" id="saveBackupButton"><svg aria-hidden="true"><use href="#icon-download"></use></svg>导出这本手帐的备份</button>
               </div>
             </details>
@@ -637,7 +651,7 @@
         <div class="right-dock__header">
           <h2 id="dockPanelTitle">素材</h2>
           <button class="dock-close" id="dockCloseButton" type="button" aria-label="关闭面板" title="关闭面板">
-            <span aria-hidden="true">×</span>
+            <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"><path d="m6 6 12 12M18 6 6 18"/></svg>
           </button>
         </div>
         <section class="dock-section" data-panel="stickers">
@@ -645,13 +659,21 @@
             <h3>贴纸</h3>
             <span>点选贴纸放到手帐里，精选系列可以先试贴</span>
           </div>
-          <div class="cutoutActions"><label class="wide-button file-button">贴一张照片<input id="cutoutFile" type="file" accept="image/*"></label>
-            <button type="button" class="wide-button" id="exportDayButton">生成分享卡</button></div>
+          <div class="cutoutActions">
+            <label class="wide-button file-button">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9.5" r="1.5"/><path d="m4 18 5-5 3 3 4.5-5 4.5 5"/></svg>
+              贴一张照片<input id="cutoutFile" type="file" accept="image/*">
+            </label>
+            <button type="button" class="wide-button" id="exportDayButton">
+              <svg aria-hidden="true"><use href="#icon-upload"></use></svg>生成分享卡
+            </button>
+          </div>
           <a class="trip-bookmark" href="./assets/weekend/" target="_blank" rel="noopener">
             <img src="./assets/weekend/journey.svg" alt="" width="75" height="38">
-            <span>做一张旅行纪念票<small>填三站，存成图片贴进手帐</small></span><span aria-hidden="true">↗</span>
+            <span>做一张旅行纪念票<small>填上沿途三站，存成图片贴进手帐</small></span>
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 18 18 6H8m10 0v10"/></svg>
           </a>
-          <div class="sticker-category-tabs" id="stickerCategoryTabs" aria-label="贴纸分类">
+          <div class="sticker-category-tabs" id="stickerCategoryTabs" role="group" aria-label="贴纸分类">
             <button type="button" data-sticker-filter="all" class="is-active" aria-pressed="true">全部</button>
             <button type="button" data-sticker-filter="washi" aria-pressed="false">胶带</button>
             <button type="button" data-sticker-filter="paper" aria-pressed="false">纸品</button>
@@ -659,6 +681,7 @@
             <button type="button" data-sticker-filter="packs" aria-pressed="false">精选</button>
           </div>
           <div class="sticker-palette" id="stickerPalette">
+            <h3>和纸胶带</h3>
             <button class="sticker-sample tape coral" draggable="true" data-sticker="tape-coral" type="button">Memo</button>
             <button class="sticker-sample tape leaf" draggable="true" data-sticker="tape-leaf" type="button">Today</button>
             <button class="sticker-sample tape indigo tape-pattern" draggable="true" data-sticker="tape-indigo" type="button">青蓝</button>
@@ -667,6 +690,7 @@
             <button class="sticker-sample tape moss" draggable="true" data-sticker="tape-moss" type="button">FOREST</button>
             <button class="sticker-sample tape plum" draggable="true" data-sticker="tape-plum" type="button">余韵</button>
             <button class="sticker-sample tape stripe" draggable="true" data-sticker="tape-stripe" type="button">LINE</button>
+            <h3>便签与印章</h3>
             <button class="sticker-sample note butter" draggable="true" data-sticker="note-butter" type="button">想法</button>
             <button class="sticker-sample note sky" draggable="true" data-sticker="note-sky" type="button">灵感</button>
             <button class="sticker-sample note matcha" draggable="true" data-sticker="note-matcha" type="button">观察</button>
@@ -687,6 +711,7 @@
             <button class="sticker-sample photo-frame" draggable="true" data-sticker="photo-frame" type="button">PHOTO</button>
             <button class="sticker-sample seal seal-gold" draggable="true" data-sticker="seal-gold" type="button">月</button>
             <button class="sticker-sample seal seal-copper" draggable="true" data-sticker="seal-copper" type="button">栞</button>
+            <h3>植物与插画</h3>
             <button class="sticker-sample botanical botanical-leaf" draggable="true" data-sticker="botanical-leaf" type="button">葉</button>
             <button class="sticker-sample botanical botanical-flower" draggable="true" data-sticker="botanical-flower" type="button">花</button>
             <button class="sticker-sample art-sticker art-fern" draggable="true" data-sticker="art-fern" type="button" aria-label="蕨类植物标本">蕨</button>
@@ -699,7 +724,7 @@
             <button class="sticker-sample art-sticker art-lamp" draggable="true" data-sticker="art-lamp" type="button" aria-label="夜读台灯插画">灯</button>
           </div>
           <div class="pack-shelf" id="packShelf" aria-label="精选系列"></div>
-          <button class="wide-button" id="deleteStickerButton" type="button">
+          <button class="wide-button" id="deleteStickerButton" type="button" hidden>
             <svg><use href="#icon-trash"></use></svg>
             删除选中贴纸
           </button>
@@ -835,21 +860,22 @@
             <button type="button" data-review-scope="all" aria-pressed="true">全部内页</button>
             <button type="button" data-review-scope="bookmarks" aria-pressed="false"><svg aria-hidden="true"><use href="#icon-bookmark"></use></svg>书签</button>
           </div>
-          <label class="search-field">
-            <svg aria-hidden="true"><use href="#icon-search"></use></svg>
-            <input id="searchInput" type="search" aria-label="搜索内页" placeholder="搜索正文、计划、页签…" />
-          </label>
-          <div class="review-filters">
+          <div class="review-search">
+            <label class="search-field">
+              <svg aria-hidden="true"><use href="#icon-search"></use></svg>
+              <input id="searchInput" type="search" aria-label="搜索内页" placeholder="搜正文、计划、页签" />
+            </label>
+            <button type="button" id="reviewFilterToggle" aria-expanded="false" aria-controls="reviewFilters" aria-describedby="reviewDateLabel">
+              <svg aria-hidden="true"><use href="#icon-sliders"></use></svg>筛选
+            </button>
+          </div>
+          <div class="review-filters" id="reviewFilters" role="group" aria-label="筛选内页" hidden>
             <label><span>内页类型</span><select id="reviewTypeFilter"><option value="all">全部类型</option></select></label>
             <label><span>页签</span><select id="reviewTagFilter"><option value="">全部页签</option></select></label>
+            <label><span>开始日期</span><input id="reviewStartDate" type="date" /></label>
+            <label><span>结束日期</span><input id="reviewEndDate" type="date" /></label>
           </div>
-          <details class="review-date-range">
-            <summary>日期范围 <small id="reviewDateLabel">不限</small></summary>
-            <div class="review-filters">
-              <label><span>开始日期</span><input id="reviewStartDate" type="date" /></label>
-              <label><span>结束日期</span><input id="reviewEndDate" type="date" /></label>
-            </div>
-          </details>
+          <p id="reviewDateLabel" hidden></p>
           <div class="review-result-heading">
             <p id="reviewSummary" role="status" aria-live="polite"></p>
             <button type="button" id="reviewResetButton" hidden>清除筛选</button>
@@ -987,9 +1013,9 @@
               <svg><use href="#icon-check"></use></svg>
               复制应用链接
             </button>
-            <button class="wide-button" id="exportButton" type="button" title="导出本册完整备份：所有日子、照片和手写" aria-label="导出本册完整备份">
+            <button class="wide-button" id="exportButton" type="button" title="备份所有日页、照片、手写和未提交的草稿" aria-label="导出本册完整备份，含草稿">
               <svg><use href="#icon-download"></use></svg>
-              导出本册完整备份
+              导出本册完整备份（含草稿）
             </button>
             <button class="wide-button" id="exportMarkdownButton" type="button" title="把当前页导出为纯文本（Markdown）">
               <svg><use href="#icon-download"></use></svg>
@@ -1069,7 +1095,7 @@
                 <div><dt>开源许可</dt><dd>MIT</dd></div>
               </dl>
               <a class="wide-button support-primary" id="supportLink" href="#" target="_blank" rel="noopener" hidden><svg><use href="#icon-coffee"></use></svg>请作者喝杯咖啡 · 爱发电月付</a>
-              <button class="wide-button" id="openSampleButton" type="button">看看示范页</button>
+              <button class="wide-button" id="openSampleButton" type="button" aria-haspopup="dialog">看看示范页</button>
               <a class="wide-button" href="./privacypolicy.html" target="_blank" rel="noopener">隐私说明</a>
               <a class="wide-button" id="feedbackLink" href="#" target="_blank" rel="noopener" hidden>意见反馈</a>
             </div>
@@ -1175,7 +1201,7 @@
 
     <script src="./generated/runtime-bridge-v2.js?v=20260715-studio23-final" defer></script>
     <script src="./packs.js?v=20261212-journal3" defer></script>
-    <script src="./app.js?v=20261213-ticket" defer></script>
+    <script src="./app.js?v=20261213-refined" defer></script>
     <dialog id="privacyShade"><form method="dialog"><button>开页 · 轻点揭开隐私帘</button></form></dialog>
     <dialog class="notepaper" id="bookDialog">
       <h2>我的书架</h2><p id="bookHint">每本分开保存，备份时只导出当前这一本。</p>
@@ -1183,15 +1209,42 @@
       <form id="createBook"><input id="newBookName" aria-label="新手帐名称" maxlength="24" placeholder="给新手帐取个名字" required><button>新建</button></form>
       <form method="dialog"><button>返回</button></form>
     </dialog>
-    <dialog class="notepaper" id="shareDialog">
-      <h2>分享卡预览</h2><p>摘录标题、首张照片和部分文字，纯手写页摘录一侧笔迹。只会保存下方图片，请先检查隐私。</p>
+    <dialog class="notepaper" id="guideDialog" aria-labelledby="guideTitle">
+      <form method="dialog" class="guide-head">
+        <span>示范页 · 不计入记录</span>
+        <button aria-label="关闭示范页" autofocus>×</button>
+      </form>
+      <article class="guide-leaf">
+        <h2 id="guideTitle">靠窗的位子</h2>
+        <p>雨下得太大，拐进巷口的咖啡店。坐了半小时才发现，窗台上那盆薄荷是插在旧牛奶瓶里的。</p>
+        <img src="./assets/page-illustration-kissa.svg" alt="一杯热咖啡的手绘插画" width="104" height="104">
+        <p class="guide-tag"># 散步　# 下雨天</p>
+      </article>
+      <dl>
+        <dt>写字</dt><dd>点左页的空白处。想手写，就选上方的钢笔。</dd>
+        <dt>贴图</dt><dd>从「素材」选一张照片或贴纸，按住拖到喜欢的位置。</dd>
+        <dt>回看</dt><dd>在底部夹上书签。下次从侧栏的「全部记录」里找。</dd>
+      </dl>
+      <form method="dialog" class="guide-actions">
+        <button>返回</button><button id="guideStickers" type="button">去挑贴纸</button>
+      </form>
+    </dialog>
+    <dialog class="notepaper" id="shareDialog" aria-labelledby="shareDialogTitle">
+      <h2 id="shareDialogTitle">分享卡预览</h2>
+      <p id="cardSummary" role="status"></p>
+      <label id="cardArtOption" hidden><input type="checkbox" id="cardShowArt" checked>带上装饰贴纸</label>
       <p id="cardCopyStatus" role="status" hidden></p>
-      <canvas id="shareCanvas" width="1080" height="1440"></canvas>
+      <canvas id="shareCanvas" width="1080" height="1440" role="img" aria-label="即将保存的分享卡" aria-describedby="cardSummary"></canvas>
       <form method="dialog"><button>返回</button><button type="button" id="cardSiteLink" title="只复制开页网址，不含日记内容">复制开页网址</button><a id="saveCard">保存图片</a></form>
     </dialog>
     <div id="cutoutTools" hidden role="group" aria-label="调整贴纸">
-      <button data-op="-0.15" aria-label="缩小">−</button><button data-op="0.15" aria-label="放大">＋</button>
-      <button data-op="rotate">旋转</button><button data-op="delete">删除</button><button data-op="done">完成</button>
+      <button type="button" data-op="-0.15" aria-label="缩小" title="缩小"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+      <button type="button" data-op="0.15" aria-label="放大" title="放大"><svg aria-hidden="true"><use href="#icon-plus"></use></svg></button>
+      <button type="button" data-op="rotate" aria-label="顺时针旋转 15 度" title="顺时针旋转 15 度">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-.65 6M20 4v6h-6"/></svg>
+      </button>
+      <button type="button" data-op="delete" aria-label="删除" title="删除"><svg aria-hidden="true"><use href="#icon-trash"></use></svg></button>
+      <button type="button" data-op="done">完成</button>
     </div>
 
   </body>
