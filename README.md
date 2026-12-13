@@ -1,8 +1,14 @@
 # 开页 OpenPages
 
-开页是一个开源、本地优先、跨端电子手帐原型。核心功能用标准 Web 技术实现，可以作为 PWA 直接运行，也可以用 Tauri 打包桌面端、用 Capacitor 打包 iOS/Android。
+[打开开页手帐](https://chennancy596.github.io/openpages/) · [做一张旅行纪念票](https://chennancy596.github.io/openpages/assets/weekend/) · [看活动集章卡定制样张](https://chennancy596.github.io/openpages/assets/stamps/#repo)
 
-[免费制作一张旅行纪念票](https://chennancy596.github.io/openpages/assets/weekend/) · 填写出发地、目的地和三站行程，生成高清 PNG 或打印。无需注册，内容只在当前页面处理。可在「素材 → 贴一张照片」里把图片加回手帐。
+开页是一本开源的电子手帐。打开浏览器就能写日记、贴照片、手写批注，翻回去看一起走过的路。无需注册，手帐保存在当前设备的浏览器里。换设备或清理浏览器数据前，请先导出完整备份。
+
+[<img src="./assets/weekend/preview.jpg" alt="点击试做杭州到苏州的三站旅行纪念票" width="640">](https://chennancy596.github.io/openpages/assets/weekend/)
+
+点上图，换成自己去过的三站，免费生成高清 PNG 或打印。行程只在当前页面处理。可以在「素材 → 贴一张照片」里把票根加回手帐。
+
+核心功能用标准 Web 技术实现，可作为 PWA 运行，也可以用 Tauri 打包桌面端、用 Capacitor 打包 iOS/Android。
 
 ## 当前功能
 

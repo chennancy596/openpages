@@ -58,6 +58,11 @@ footer{padding-bottom:30px;align-items:start;font-size:13px;color:var(--note)}fo
 @media(max-width:460px){.sub{font-size:13px}.actions{gap:6px}.actions button,.actions button.main{font-size:13px;padding:9px 10px}nav button{padding:6px 12px}.preview{padding:17px 12px 12px}.return{font-size:13px}#msg{font-size:12px;margin-top:11px}}
 @media print{@page{size:A4;margin:12mm}header,footer,.editor,.heading,.actions,#msg,form,.preview:before{display:none!important}body,.preview,main{display:block;background:white;margin:0;padding:0}.preview canvas{width:125mm;max-width:100%;box-shadow:none;border:1px solid #ddd;margin:0 auto}}
 .return-preview{display:none}
+@media screen{
+ .stamps{border-top:1px dashed #bac1af;padding:16px 0;margin:4px 0 0;flex-basis:100%;display:flex;gap:6px 18px;align-items:center;flex-wrap:wrap}
+ .stamps a{padding:8px 0;font-size:14px;font-weight:600}
+ footer{flex-wrap:wrap;align-items:baseline}
+}
 @media screen and (max-width:840px){.return-preview{display:block;border:1px solid #b4bca9;background:#e9ede4;color:#244536;width:100%;padding:11px;border-radius:5px;margin-top:20px}}
 </style></head>
 <body>
@@ -83,7 +88,9 @@ footer{padding-bottom:30px;align-items:start;font-size:13px;color:var(--note)}fo
 <p id="msg" role="status">行程只在本页生成，复制的网址不含填写内容。</p>
 </section>
 </main>
-<footer><p>出发前可以做路线卡，回来后把它当作票根。内容不会上传，离开页面前请先保存图片。</p><a href="../../">去开页写旅行日记 →</a></footer>
+<footer><p>出发前可以做路线卡，回来后把它当作票根。内容不会上传，离开页面前请先保存图片。</p><a href="../../">去开页写旅行日记 →</a>
+<div class="stamps">在筹备书店、市集或民宿活动？<a href="../stamps/#ticket" target="_blank" rel="noopener noreferrer">看看三站集章卡定制样张 ↗</a></div>
+</footer>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
