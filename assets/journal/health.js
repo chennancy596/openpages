@@ -57,7 +57,7 @@ const journalHealth = (() => {
       ? `已允许 OpenPages 读取日摘要。最近同步：${connection.lastSync ? new Date(connection.lastSync).toLocaleString("zh-CN") : "尚未同步"}`
       : bridge?.isNative
         ? `点击后由系统显示 ${source} 的逐项授权页；OpenPages 只请求步数、活动能量、距离、睡眠和心率。`
-        : "请在 iPhone、iPad 或 Android 安装版中授权。电脑端会显示手机同步到 OpenPages 的摘要。";
+        : "系统授权仅在手机和平板安装版开放。网页可从备份或 Apple 健康 XML 恢复摘要。";
     elements.connectHealthButton.hidden = connected;
     elements.connectHealthButton.disabled = !bridge?.isNative;
     const connectLabel = elements.connectHealthButton.querySelector("span");
@@ -103,8 +103,18 @@ const journalHealth = (() => {
     if (average("heartRateAvg")) items.push(`平均心率 ${Math.round(average("heartRateAvg"))} bpm`);
     const startLabel = formatDateLabel(keys[keys.length - 1]);
     const endLabel = formatDateLabel(keys[0]);
+    // The settings drawer makes the workspace inert. Return to the text
+    // leaf, then append after any previous selection using native undo.
+    closeMobilePanel();
+    if (activeTool !== "type") setTool("type");
+    setMobilePage("write");
+    const editor = elements.journalEditor;
+    editor.focus({ preventScroll: true });
+    if (document.activeElement !== editor) return notify("无法定位正文，请回到文字页重试");
+    window.getSelection().collapse(editor, editor.childNodes.length);
+    const before = editor.innerHTML;
     insertEditorHtml(`<h3>七日健康回顾</h3><p>${escapeHtml(startLabel)} - ${escapeHtml(endLabel)}</p><ul>${items.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul><p>身体给我的提醒：</p>`);
-    notify("七日健康回顾已加入当前页");
+    notify(editor.innerHTML === before ? "未能插入回顾，请回到文字页重试" : "七日健康回顾已加入当前页");
   }
 
   async function requestNativeHealthAccess() {
@@ -242,23 +252,23 @@ const journalHealth = (() => {
     return attrs;
   }
 
-  function addHealthValue(bucket, attrs) {
+  function addHealthValue(getBucket, key, attrs) {
     const value = Number(attrs.value);
-    if (!Number.isFinite(value)) return;
+    if (!attrs.value?.trim() || !Number.isFinite(value) || value < 0) return;
     switch (attrs.type) {
       case "HKQuantityTypeIdentifierStepCount":
-        bucket.steps += value;
+        getBucket(key).steps += value;
         break;
       case "HKQuantityTypeIdentifierActiveEnergyBurned":
-        bucket.activeEnergy += value;
+        getBucket(key).activeEnergy += value;
         break;
       case "HKQuantityTypeIdentifierDistanceWalkingRunning":
-        bucket.distance += attrs.unit === "mi" ? value * 1609.344 : value;
+        getBucket(key).distance += attrs.unit === "mi" ? value * 1609.344 : attrs.unit === "km" ? value * 1000 : value;
         break;
       case "HKQuantityTypeIdentifierHeartRate":
       case "HKQuantityTypeIdentifierRestingHeartRate":
-        bucket.heartRateSum += value;
-        bucket.heartRateCount += 1;
+        getBucket(key).heartRateSum += value;
+        getBucket(key).heartRateCount += 1;
         break;
       default:
         break;
@@ -287,19 +297,18 @@ const journalHealth = (() => {
       const start = parseAppleDate(attrs.startDate);
       if (!start || !attrs.type) return;
       const key = toDateKey(start);
-      const bucket = getBucket(key);
-
       if (attrs.type === "HKCategoryTypeIdentifierSleepAnalysis") {
         const end = parseAppleDate(attrs.endDate);
-        if (end && attrs.value && attrs.value.includes("Asleep")) {
-          bucket.sleepHours += Math.max(0, end - start) / 3600000;
+        if (end > start && attrs.value?.includes("Asleep")) {
+          getBucket(key).sleepHours += (end - start) / 3600000;
         }
         return;
       }
 
-      addHealthValue(bucket, attrs);
+      addHealthValue(getBucket, key, attrs);
     });
 
+    if (!Object.keys(summaries).length) return 0;
     const cleaned = {};
     Object.entries(summaries).forEach(([key, bucket]) => {
       const heartRateAvg = bucket.heartRateCount ? bucket.heartRateSum / bucket.heartRateCount : 0;
@@ -334,7 +343,9 @@ const journalHealth = (() => {
     reader.addEventListener("load", () => {
       try {
         const days = importAppleHealthXml(String(reader.result));
-        elements.healthImportStatus.textContent = `已导入 ${days} 天健康摘要。所有数据仍保存在本地浏览器。`;
+        elements.healthImportStatus.textContent = days
+          ? `已导入 ${days} 天健康摘要。所有数据仍保存在本地浏览器。`
+          : "没有找到支持的健康记录，已保留原有摘要。";
       } catch {
         elements.healthImportStatus.textContent = "导入失败，请选择健康数据导出的 export.xml。";
       }

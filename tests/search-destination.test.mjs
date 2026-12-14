@@ -115,3 +115,73 @@ test("pending tasks target a rendered control, ignoring templates, events and co
   assert.equal(run("target().index"), 1);
   assert.equal(run("group.bullets[1].done = true; pending()"), 0);
 });
+
+test("photo results include collage captions and placed photos on either leaf", () => {
+  const run = app();
+  run('group.mode = "memory"; group.photos = [{name:"窗边.jpg"}, {caption:"Ａ站月台", name:"票根.jpg"}];');
+  run('group.text = "先写一段正文"; group.stickers = [{type:"note-butter"}];');
+  assert.equal(run('reviewTarget(group, "", "", "all", "photos").selector'), "#photoGrid figure");
+  assert.equal(run('reviewTarget(group, "a站", "", "all", "photos").index'), 1);
+  run('group.photos = []; const photos = () => filterJournalPages([{group, key}], {media:"photos"});');
+  assert.equal(run("photos().length"), 0);
+  run('group.stickers.push({type:"photo", photo:"data:image/png;base64,AA", side:"right"})');
+  assert.equal(run("photos().length"), 1);
+  assert.equal(run('reviewTarget(group, "", "", "all", "photos").selector'), ".paper-page--right");
+  assert.equal(run('group.stickers[1].side="left"; reviewTarget(group, "", "", "all", "photos").selector'), ".paper-page--left");
+  assert.doesNotMatch(run('searchablePageText(group, key)'), /base64/);
+});
+
+test("handwriting results include both marks arrays and legacy drawing formats", () => {
+  const run = app();
+  run('group.text = "保留正文"; group.leftInk = true; const ink = () => filterJournalPages([{group, key}], {media:"ink"}).length;');
+  assert.equal(run("ink()"), 0);
+  for (const [data, side] of [
+    [{ ink: "data:image/png;base64,AA" }, "right"],
+    [{ strokes: [{ points: [] }] }, "right"],
+    [{ marks: [{ p: [] }] }, "right"],
+    [{ marks: { right: [{ p: [] }] } }, "right"],
+    [{ marks: { left: [{ p: [] }] } }, "left"],
+  ]) {
+    run('Object.assign(group, createEntry(key), ' + JSON.stringify(data) + ')');
+    assert.equal(run("ink()"), 1);
+    assert.equal(run("hasUserContent(group, key)"), true);
+    assert.equal(run('reviewTarget(group, "", "", "all", "ink").selector'), ".paper-page--" + side);
+  }
+});
+
+test("media, progress, date, tag and bookmark filters intersect without exposing drafts", () => {
+  const run = app();
+  run('group.bookmarked = true; group.tags = ["票根"]; group.drafts = {task:"未公开的票号"}; group.marks.left.push({p:[]});');
+  run('const index = buildReviewIndex({[key]:group}, {});');
+  run('const all = {scope:"bookmarks", progress:"drafts", media:"ink", start:key, end:key, tag:"票根"};');
+  run('const result = index.search(all); const detail = result.describe(result.matches[0]);');
+  assert.equal(run("result.matches.length"), 1);
+  assert.equal(run("detail.target.selector"), "#taskInput");
+  assert.doesNotMatch(run("JSON.stringify(detail)"), /票号/);
+  for (const change of [{query:"票号"}, {media:"photos"}, {progress:"pending"}, {start:"2026-12-14"}, {tag:"旅行"}]) {
+    assert.equal(run("index.filter({...all, ..." + JSON.stringify(change) + "}).length"), 0);
+  }
+});
+
+test("a query highlights the original spelling and opens the matching unfinished task", () => {
+  const run = app();
+  run('group.tasks = [{text:"上一条"}, {text:"完成 A站"}, {text:"带上 Ａ站的 ① 号车票"}]; group.tasks[1].done = true;');
+  run('const result = buildReviewIndex({ [key]:group }, {}).search({progress:"pending", query:"a站　1"});');
+  assert.equal(run("result.matches.length"), 1);
+  assert.equal(run("result.describe(result.matches[0]).target.index"), 2);
+  assert.equal(run("result.describe(result.matches[0]).excerpt"), "带上 <mark>Ａ站</mark>的 ① 号车票");
+  run('group.text = "<ﬁlm> 入场";');
+  assert.equal(run('reviewExcerpt(group, key, "Film")'), "&lt;<mark>ﬁlm</mark>&gt; 入场");
+  assert.equal(run('reviewExcerpt(group, key, "入场")'), "&lt;ﬁlm&gt; <mark>入场</mark>");
+});
+
+test("review positions count blank spreads but keep calendar pages separate", () => {
+  const run = app();
+  run('normalizeEntry(group, key); group.pageGroups.push(capturePageGroup({...createEntry(key),mode:"weekly",focus:"周计划"}));');
+  run('group.pageGroups.push(capturePageGroup({...createEntry(key),text:"最后一页"}));');
+  run('const found = buildReviewIndex({[key]:group}, {}).filter({query:"最后"});');
+  assert.equal(run("found.length"), 1);
+  assert.equal(run("found[0].index"), 2);
+  assert.equal(run("found[0].position"), 1);
+  assert.equal(run("found[0].total"), 2);
+});

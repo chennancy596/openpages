@@ -150,3 +150,39 @@ test("photo re-encoding keeps an alpha-capable format and releases object URLs e
   await assert.rejects(run('compressPhoto({name:"bad"})'), /decode/);
   assert.equal(run("released"), 3);
 });
+
+test("inline editing ignores composing Enter and restores the original on Escape", () => {
+  const run = editor();
+  run(`
+    page.tasks.push({id:"A", text:"还书"});
+    renderTasks();
+    const [box, label] = elements.taskList.children[0].children;
+    label.isConnected = true;
+    label.focus();
+    label.textContent = "  借书  ";
+    label.input();
+    label.keydown({ key:"Enter", isComposing:true });
+  `);
+  assert.equal(run("page.tasks[0].text"), "借书");
+  assert.equal(run('box["aria-label"]'), "借书");
+  run('label.keydown({ key:"Escape", preventDefault() {} })');
+  assert.equal(run("label.textContent"), "还书");
+  assert.equal(run("page.tasks[0].text"), "还书");
+});
+
+test("empty and detached inline edits do not replace the record or start saves", () => {
+  const run = editor();
+  run(`
+    const note = {text:"茶"};
+    const label = listText(note, "便签");
+    label.isConnected = true;
+    label.focus();
+    label.textContent = " ";
+    label.input();
+    label.blur();
+  `);
+  assert.equal(run("label.textContent"), "茶");
+  run('label.isConnected = false; label.textContent = "咖啡"; label.input()');
+  assert.equal(run("note.text"), "茶");
+  assert.equal(run("saves"), 0);
+});

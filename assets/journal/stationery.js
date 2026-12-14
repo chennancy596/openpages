@@ -263,7 +263,6 @@ function renderPackShelf() {
             return;
           }
           journalStickers.addSticker(type);
-          if (window.matchMedia("(max-width: 1100px)").matches) closeMobilePanel();
         });
         grid.append(button);
       });

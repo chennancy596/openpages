@@ -28,89 +28,84 @@ function modePresets() {
 }
 
 const journalLayouts = (() => {
-  function applyModeTemplate(mode, template) {
-    settlePageTurn();
-    const usesBuiltIn = !template;
-    template = template || modePreset(mode);
-    if (!template) return;
-    if (usesBuiltIn && CALENDAR_PAGE_MODES.has(mode)) {
-      openCalendarScale(mode === "monthly" ? "month" : "week");
-      return;
-    }
-    if (usesBuiltIn && pageScopeForMode(mode) === "day") {
-      // A day page is titled by its date; the layout name is shown wherever the page is listed.
-      template = { ...template, title: defaultDayTitle(calendarStorageKey("day", calendarFocusKey())) };
-    }
-    syncEntryFromForm();
-    const sourceAppearance = currentEntry();
-    const targetKey = calendarStorageKey("day", calendarFocusKey());
-    if (!state.entries[targetKey]) state.entries[targetKey] = createEntry(targetKey);
-    const entry = state.entries[targetKey];
-    normalizeEntry(entry, targetKey);
-    syncPageGroup(entry, targetKey);
-
-    const activeIndex = entry.activePageGroup || 0;
-    const activeGroup = entry.pageGroups[activeIndex];
-    if (
-      usesBuiltIn &&
-      targetKey === state.selectedDate &&
-      pageScopeForMode(activeGroup?.mode) === "day" &&
-      (activeGroup?.mode || "daily") === mode
-    ) {
-      setView("today");
-      closeMobilePanel();
-      notify(`${LAYOUT_LABELS[mode] || template.title}已经在当前页`);
-      return;
-    }
-
-    let index = entry.pageGroups.findIndex(
-      (group) => pageScopeForMode(group.mode) === "day" && !hasUserContent(group, targetKey),
-    );
-    const fresh = createEntry(targetKey);
-    fresh.mode = mode;
-    const suggestedAppearance = usesBuiltIn ? TEMPLATE_APPEARANCES[mode] || {} : {};
-    fresh.pageStyle = suggestedAppearance.pageStyle || sourceAppearance.pageStyle || state.pageStyle || "dot";
-    fresh.pagePalette = suggestedAppearance.pagePalette || sourceAppearance.pagePalette || "shiro";
-    fresh.pageAccent = suggestedAppearance.pagePalette
-      ? PAGE_PALETTES[fresh.pagePalette]
-      : sourceAppearance.pageAccent || PAGE_PALETTES[fresh.pagePalette] || PAGE_PALETTES.shiro;
-    fresh.pageIllustration = suggestedAppearance.pageIllustration || sourceAppearance.pageIllustration || state.pageIllustration || "botanical";
-    fillEntryFromTemplate(fresh, template);
-
-    const appended = index < 0;
-    const previousId = activeGroup.id;
-    if (appended) {
-      entry.pageGroups.push(capturePageGroup(fresh));
-      index = entry.pageGroups.length - 1;
-    } else {
-      entry.pageGroups[index] = capturePageGroup(fresh, entry.pageGroups[index]);
-    }
-    entry.activePageGroup = index;
-    applyPageGroup(entry, entry.pageGroups[index], targetKey);
-    state.calendarFocusDate = targetKey;
-
-    if (targetKey === state.selectedDate) {
+  function showAppliedPage(key, focusKey) {
+    state.calendarFocusDate = focusKey;
+    if (key === state.selectedDate) {
       loadEntryIntoForm();
       setView("today");
       persistState();
       flushState();
     } else {
-      selectDate(targetKey);
+      selectDate(key);
     }
     closeMobilePanel();
-    // Say what happened: a written page is never replaced, so the layout arrives as new pages after it.
-    const label = usesBuiltIn ? LAYOUT_LABELS[mode] || MODE_TITLES[mode] : template.name || template.title;
-    const day = parseDate(targetKey);
-    const where = targetKey === todayKey() ? "" : `${day.getMonth() + 1}月${day.getDate()}日 · `;
-    if (!appended) {
-      notify(`${where}这一页已换成「${label}」`);
+  }
+
+  function generatedHeading(title, mode) {
+    return !title || isDefaultDayTitle(title) || title === MODE_TITLES[mode]
+      || (mode === "monthly" && /^\d{4}年\d{1,2}月 · 月计划$/.test(title))
+      || (mode === "weekly" && /^\d{1,2}月\d{1,2}日–(?:\d{1,2}月)?\d{1,2}日 · 周计划$/.test(title));
+  }
+
+  function applyModeTemplate(mode, template) {
+    settlePageTurn();
+    if (!Object.hasOwn(MODE_TITLES, mode)) return notify("这个版式还不支持，原页已保留");
+    if (activeTool !== "type") setTool("type");
+    const scope = pageScopeForMode(mode);
+    if (!template && scope !== "day") {
+      openCalendarScale(scope);
+      closeMobilePanel();
       return;
     }
+    syncEntryFromForm();
+    const source = currentEntry();
+    const focusKey = calendarFocusKey();
+    const key = calendarStorageKey(scope, focusKey);
+    const label = template ? template.name || template.title : LAYOUT_LABELS[mode];
+    if (!template && key === state.selectedDate && source.mode === mode) {
+      closeMobilePanel();
+      return notify(`${label}已经在当前页`);
+    }
+
+    // A blank continuation belongs to the writer. Never silently replace an
+    // earlier empty spread, a saved version, or a plan sharing the same date.
+    const { entry, index: candidate } = ensureCalendarPage(key, scope);
+    const active = entry.activePageGroup;
+    let index = pageScopeForMode(entry.mode) === scope ? active : candidate;
+    const group = entry.pageGroups[index];
+    const protectedPage = hasUserContent(group, key, {}) || !generatedHeading(group.title, group.mode)
+      || group.versions.length || /<(?:hr|img)\b/i.test(group.html || "");
+    if (protectedPage && scope !== "day") {
+      closeMobilePanel();
+      return notify(`${LAYOUT_LABELS[mode]}已有记录，已保留原页`);
+    }
+    const preset = !template && TEMPLATE_APPEARANCES[mode];
+    const appearance = preset ? { ...preset, pageAccent: PAGE_PALETTES[preset.pagePalette] } : source;
+    const fresh = createCalendarPage(key, mode, appearance);
+    if (template) {
+      // Rebase automatic headings from the source template onto this date.
+      const title = generatedHeading(template.title, mode) ? fresh.title : template.title;
+      fillEntryFromTemplate(fresh, { ...template, title });
+    }
+
+    const previousId = entry.pageGroups[active].id;
+    if (protectedPage) {
+      index = entry.pageGroups.length;
+      entry.pageGroups.push(capturePageGroup(fresh));
+    } else {
+      entry.pageGroups[index] = capturePageGroup(fresh, group);
+    }
+    entry.activePageGroup = index;
+    applyPageGroup(entry, entry.pageGroups[index], key);
+    showAppliedPage(key, focusKey);
+
+    const where = key === todayKey() ? "" : `${shortDateLabel(key)} · `;
+    if (!protectedPage) return notify(`${where}这一页已换成「${label}」`);
     const added = entry.pageGroups[index];
     const snapshot = JSON.stringify(added);
     notify(`${where}已在后面续两页「${label}」`, {
       label: "撤销",
-      run: () => undoAddedSpread(targetKey, added.id, previousId, snapshot),
+      run: () => undoAddedSpread(key, added.id, previousId, snapshot),
     });
   }
 
@@ -137,58 +132,6 @@ const journalLayouts = (() => {
     if (key === state.selectedDate) loadEntryIntoForm();
     persistState();
     notify("已撤销");
-  }
-
-  function starterPresets() {
-    return {
-      travel: {
-        label: "旅行记录",
-        text: "今日路线：\n\n计划之外：\n\n想带回生活：",
-        tags: ["旅行"],
-      },
-      mood: {
-        label: "身心记录",
-        text: "此刻的身体感受：\n\n今天的触发点：\n\n让我安定下来的片刻：",
-        tags: ["身心"],
-      },
-    };
-  }
-
-  function applyStarterTemplate(name) {
-    settlePageTurn();
-    const starter = starterPresets()[name];
-    if (!starter) return;
-    syncEntryFromForm();
-    const targetKey = calendarStorageKey("day", calendarFocusKey());
-    const { entry, index } = ensureCalendarPage(targetKey, "day");
-    entry.activePageGroup = index;
-    applyPageGroup(entry, entry.pageGroups[index], targetKey);
-    const currentText = plainTextFromHtml(entry.html || entry.text || "").trim();
-    const firstPrompt = starter.text.split("\n")[0];
-
-    if (!currentText) {
-      entry.text = starter.text;
-      entry.html = textToHtml(starter.text);
-    } else if (!currentText.includes(firstPrompt)) {
-      entry.text = `${currentText}\n\n${starter.text}`;
-      const currentHtml = entry.html?.trim() || textToHtml(currentText);
-      entry.html = `${currentHtml}<hr>${textToHtml(starter.text)}`;
-    }
-    starter.tags.forEach((tag) => {
-      if (!entry.tags.includes(tag)) entry.tags.push(tag);
-    });
-    syncPageGroup(entry, targetKey);
-    state.calendarFocusDate = targetKey;
-    if (targetKey === state.selectedDate) {
-      loadEntryIntoForm();
-      setView("today");
-      persistState();
-      flushState();
-    } else {
-      selectDate(targetKey);
-    }
-    closeMobilePanel();
-    notify(`已在${shortDateLabel(targetKey)}加入${starter.label}`);
   }
 
   function fillEntryFromTemplate(entry, template) {
@@ -221,12 +164,17 @@ const journalLayouts = (() => {
       .join("");
   }
 
+  const collectionRenderers = {
+    monthly: renderMonthlyCollection, reading: renderReadingCollection,
+    travel: renderTravelCollection, fiveyear: renderFiveYearCollection,
+  };
+
   function renderMode() {
     const entry = currentEntry();
     const mode = entry.mode || "daily";
     const copy = MODE_COPY[mode] || MODE_COPY.daily;
     const isBulletMode = mode === "bullet";
-    const isCollectionMode = ["monthly", "reading", "travel", "fiveyear"].includes(mode);
+    const isCollectionMode = Object.hasOwn(collectionRenderers, mode);
     if (elements.pageExtras) {
       elements.pageExtras.open = ["bullet", "memory", "mood"].includes(mode);
     }
@@ -303,7 +251,9 @@ const journalLayouts = (() => {
       button.textContent = isRightPage ? copy.mobileRight : copy.mobileLeft;
     });
     $$("[data-mode-template]").forEach((button) => {
-      button.classList.toggle("is-active", button.dataset.modeTemplate === mode);
+      const active = button.dataset.modeTemplate === mode;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-pressed", String(active));
     });
     if (elements.collectionView) {
       elements.collectionView.hidden = !isCollectionMode;
@@ -314,21 +264,9 @@ const journalLayouts = (() => {
     revealPageMotif();
   }
 
-  function modeModuleDefaults(mode) {
-    const defaults = {
-      // `days` holds the few words typed in a day's box on the month's calendar, by date key.
-      monthly: { priorities: "", memo: "", days: {} },
-      reading: { book: "", author: "", progress: 0, rating: 0, quote: "", reflection: "" },
-      travel: { destination: "", route: "", budget: "", packing: "", keepsake: "" },
-      fiveyear: { line: "" },
-    };
-    return { ...(defaults[mode] || {}) };
-  }
-
   function currentModeModule(mode) {
     const entry = currentEntry();
-    entry.modules = entry.modules || {};
-    entry.modules[mode] = { ...modeModuleDefaults(mode), ...(entry.modules[mode] || {}) };
+    if (!isRecord(entry.modules[mode])) entry.modules[mode] = {};
     return entry.modules[mode];
   }
 
@@ -339,17 +277,16 @@ const journalLayouts = (() => {
   function renderCollectionView(mode) {
     const root = elements.collectionView;
     if (!root) return;
-    if (!["monthly", "reading", "travel", "fiveyear"].includes(mode)) {
+    if (!Object.hasOwn(collectionRenderers, mode)) {
       root.replaceChildren();
       return;
     }
-    const data = currentModeModule(mode);
-    if (mode === "monthly") renderMonthlyCollection(root, data);
-    if (mode === "reading") renderReadingCollection(root, data);
-    if (mode === "travel") renderTravelCollection(root, data);
-    if (mode === "fiveyear") renderFiveYearCollection(root, data);
-    // Text areas on these pages grow with their text, like the week's; there is no corner grip.
-    requestAnimationFrame(() => root.querySelectorAll("textarea:not([data-day-note])").forEach(fitTextareaToText));
+    // Displaying an empty template should not manufacture stored fields.
+    const data = currentEntry().modules[mode] || {};
+    collectionRenderers[mode](root, data);
+    journalJobs.frame("collection-fields", () => {
+      root.querySelectorAll("textarea:not([data-day-note])").forEach(fitTextareaToText);
+    });
   }
 
   function fitTextareaToText(textarea) {
@@ -377,9 +314,7 @@ const journalLayouts = (() => {
       date.setDate(start.getDate() + index);
       const key = toDateKey(date);
       const inMonth = date.getMonth() === month;
-      const candidate = state.entries[key];
-      if (candidate) normalizeEntry(candidate, key);
-      const saved = candidate && hasMeaningfulContent(candidate, key);
+      const saved = writtenDayPage(key);
       const weekday = (date.getDay() + 6) % 7;
       const classes = ["month-cell", inMonth ? "" : "is-muted", key === today ? "is-today" : "", key === focusKey ? "is-current" : "", saved ? "has-entry" : "", weekday === 5 ? "is-saturday" : "", weekday === 6 ? "is-sunday" : ""].filter(Boolean).join(" ");
       const dayLabel = `${date.getFullYear()}年${defaultDayTitle(key)}`;
@@ -430,7 +365,7 @@ const journalLayouts = (() => {
         <label><span>作者</span><input data-module-field="author" value="${moduleValue(data.author)}" placeholder="作者 / 译者" /></label>
       </div>
       <label class="collection-progress"><span>阅读进度 <output>${Number(data.progress) || 0}%</output></span><input type="range" min="0" max="100" step="5" value="${Number(data.progress) || 0}" data-module-field="progress" /></label>
-      <div class="collection-rating" role="group" aria-label="阅读评分"><span>读后余韵</span>${[1, 2, 3, 4, 5].map((value) => `<button type="button" data-reading-rating="${value}" class="${value <= rating ? "is-active" : ""}" aria-label="${value}分">${value <= rating ? "●" : "○"}</button>`).join("")}</div>
+      <div class="collection-rating" role="group" aria-label="阅读评分"><span>读后余韵</span>${[1, 2, 3, 4, 5].map((value) => `<button type="button" data-reading-rating="${value}" class="${value <= rating ? "is-active" : ""}" aria-label="${value}分" aria-pressed="${value === rating}">${value <= rating ? "●" : "○"}</button>`).join("")}</div>
       <div class="collection-fields collection-fields--split">
         <label><span>摘录</span><textarea data-module-field="quote">${moduleValue(data.quote)}</textarea></label>
         <label><span>读后感</span><textarea data-module-field="reflection">${moduleValue(data.reflection)}</textarea></label>
@@ -456,18 +391,16 @@ const journalLayouts = (() => {
     const selected = parseDate(state.selectedDate);
     const rows = [];
     for (let offset = 4; offset >= 0; offset -= 1) {
-      const date = new Date(selected);
-      date.setFullYear(selected.getFullYear() - offset);
-      const key = toDateKey(date);
-      const entry = state.entries[key];
-      let excerpt = "这一年还没有写下什么";
-      if (entry) {
-        normalizeEntry(entry, key);
-        const group = pageGroupsForRead(entry, key).find((candidate) => hasUserContent(candidate, key));
-        const text = group && (plainTextFromHtml(group.html || "").trim() || group.text?.trim() || group.focus?.trim());
-        if (text) excerpt = text.replace(/\s+/g, " ").slice(0, 72);
+      const year = selected.getFullYear() - offset;
+      const key = anniversaryKey(selected, offset);
+      if (!key) {
+        rows.push(`<button type="button" class="fiveyear-row" disabled><strong>${year}</strong><span>这一年没有 2 月 29 日</span></button>`);
+        continue;
       }
-      rows.push(`<button type="button" class="fiveyear-row ${key === state.selectedDate ? "is-current" : ""}" data-collection-date="${key}"><strong>${date.getFullYear()}</strong><span>${moduleValue(excerpt)}</span></button>`);
+      const record = writtenDayPage(key, true);
+      const excerpt = record ? dayExcerpt(record.group).slice(0, 72) : "这一年还没有写下什么";
+      const target = record ? ` data-collection-index="${record.index}"` : "";
+      rows.push(`<button type="button" class="fiveyear-row ${offset === 0 ? "is-current" : ""}" data-collection-date="${key}"${target}><strong>${year}</strong><span>${moduleValue(excerpt)}</span></button>`);
     }
     root.innerHTML = `
       <div class="collection-heading"><div><span>${headingEyebrow("fiveyear")}</span><h3>${selected.getMonth() + 1}月${selected.getDate()}日</h3></div></div>
@@ -476,46 +409,69 @@ const journalLayouts = (() => {
   }
 
   function handleCollectionInput(event) {
-    const dayNote = event.target.closest("[data-day-note]");
-    if (dayNote) {
-      const module = currentModeModule("monthly");
-      module.days = { ...(module.days || {}) };
-      if (dayNote.value.trim()) module.days[dayNote.dataset.dayNote] = dayNote.value;
-      else delete module.days[dayNote.dataset.dayNote];
-      if (document.activeElement === dayNote) fitTextareaToText(dayNote);
-      persistState();
-      return;
-    }
-    const field = event.target.closest("[data-module-field]");
-    if (!field) return;
+    const field = event.target;
     const mode = currentEntry().mode;
-    currentModeModule(mode)[field.dataset.moduleField] = field.value;
-    if (field instanceof HTMLTextAreaElement) fitTextareaToText(field);
-    if (field.type === "range") field.closest("label")?.querySelector("output")?.replaceChildren(`${field.value}%`);
+    if (!Object.hasOwn(collectionRenderers, mode)) return;
+    if (field.dataset.dayNote) {
+      if (mode !== "monthly") return;
+      const month = currentModeModule(mode);
+      if (!isRecord(month.days)) month.days = {};
+      if (field.value.trim()) month.days[field.dataset.dayNote] = field.value;
+      else delete month.days[field.dataset.dayNote];
+      if (document.activeElement === field) fitTextareaToText(field);
+    } else {
+      const name = field.dataset.moduleField;
+      if (!name) return;
+      const value = field.type === "range" ? Number(field.value) : field.value;
+      currentModeModule(mode)[name] = value;
+      if (field.type === "textarea") fitTextareaToText(field);
+      if (field.type === "range") field.closest("label")?.querySelector("output")?.replaceChildren(`${value}%`);
+      const root = elements.collectionView;
+      if (name === "book" || name === "destination") {
+        root.querySelector(".collection-heading h3").textContent = value.trim() || LAYOUT_LABELS[mode];
+      } else if (name === "line") {
+        const row = root.querySelector(".fiveyear-row.is-current");
+        row.querySelector("span").textContent = value.trim().slice(0, 72) || "这一年还没有写下什么";
+        row.dataset.collectionIndex = String(currentEntry().activePageGroup);
+      }
+    }
     persistState();
   }
 
   function handleCollectionClick(event) {
     const dateButton = event.target.closest("[data-collection-date]");
     if (dateButton) {
-      navigateToCalendarPage(dateButton.dataset.collectionDate, "day");
+      const { collectionDate, collectionIndex } = dateButton.dataset;
+      if (collectionIndex !== undefined) openPageGroupForDate(collectionDate, Number(collectionIndex));
+      else navigateToCalendarPage(collectionDate, "day");
       return;
     }
     const ratingButton = event.target.closest("[data-reading-rating]");
-    if (!ratingButton) return;
-    currentModeModule("reading").rating = Number(ratingButton.dataset.readingRating);
-    renderCollectionView("reading");
+    if (!ratingButton || currentEntry().mode !== "reading") return;
+    const book = currentModeModule("reading");
+    const score = Number(ratingButton.dataset.readingRating);
+    book.rating = Number(book.rating) === score ? 0 : score;
+    // Keep focus and the current scroll position. Press again to clear.
+    elements.collectionView.querySelectorAll("[data-reading-rating]").forEach(button => {
+      const value = Number(button.dataset.readingRating);
+      const active = value <= book.rating;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-pressed", String(value === book.rating));
+      button.textContent = active ? "●" : "○";
+    });
     persistState();
   }
 
   function saveCustomTemplate() {
+    settlePageTurn();
+    syncEntryFromForm();
     const entry = currentEntry();
-    const name = prompt("给这个自定义模板取个名字");
+    const name = prompt("给这个自定义模板取个名字")?.trim();
     if (!name) return;
     state.customTemplates = state.customTemplates || [];
     state.customTemplates.unshift({
       id: crypto.randomUUID(),
-      name: name.trim(),
+      name,
       mode: entry.mode || "daily",
       title: entry.title,
       focus: entry.focus,
@@ -572,7 +528,6 @@ const journalLayouts = (() => {
 
   function bindCollectionControls() {
     elements.collectionView?.addEventListener("input", handleCollectionInput);
-    elements.collectionView?.addEventListener("change", handleCollectionInput);
     elements.collectionView?.addEventListener("click", handleCollectionClick);
     document.addEventListener("click", (event) => {
       const calendarJump = event.target.closest("[data-calendar-scale-jump]");
@@ -581,22 +536,13 @@ const journalLayouts = (() => {
         return;
       }
       const layoutButton = event.target.closest("[data-mode-template]");
-      if (layoutButton) {
-        applyModeTemplate(layoutButton.dataset.modeTemplate);
-        closeMobilePanel();
-        return;
-      }
-      const starterButton = event.target.closest("[data-starter-template]");
-      if (starterButton) {
-        applyStarterTemplate(starterButton.dataset.starterTemplate);
-        closeMobilePanel();
-      }
+      if (layoutButton) applyModeTemplate(layoutButton.dataset.modeTemplate);
     });
     elements.saveTemplateButton.addEventListener("click", saveCustomTemplate);
   }
 
   return {
     applyModeTemplate, bindCollectionControls, fillEntryFromTemplate, fitTextareaToText,
-    renderCustomTemplates, renderMode, renderMonthlyCollection,
+    renderCustomTemplates, renderMode, renderMonthlyCollection, renderFiveYearCollection,
   };
 })();

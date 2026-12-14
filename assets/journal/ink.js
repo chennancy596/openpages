@@ -1,189 +1,7 @@
+// Compatibility renderer for saved 900 × 1260 canvases. Only marks.js takes
+// new input. Keep the original brush geometry and bitmap scaling on replay.
 const journalInk = (() => {
-  let drawMode = "pen";
-  let currentStroke = null;
-  const inkRedoByDate = new Map();
-  let drawingPointer = null;
   let canvasRevision = 0;
-
-  function clearRedo(prefix = "") {
-    for (const key of inkRedoByDate.keys()) {
-      if (key.startsWith(prefix)) inkRedoByDate.delete(key);
-    }
-  }
-
-  function setInkOptionsExpanded(expanded) {
-    elements.journalSpread.classList.toggle("is-ink-options-open", expanded);
-    if (elements.penOptions) elements.penOptions.hidden = !expanded;
-    elements.inkOptionsToggle?.setAttribute("aria-expanded", String(expanded));
-    elements.inkOptionsToggle?.setAttribute("title", expanded ? "收起笔刷设置" : "展开笔刷设置");
-    elements.inkOptionsToggle?.setAttribute("aria-label", expanded ? "收起笔刷设置" : "展开笔刷设置");
-    const label = elements.inkOptionsToggle?.querySelector("span");
-    if (label) label.textContent = expanded ? "收起" : "调笔";
-  }
-
-  function setInkFocus(enabled) {
-    elements.body.classList.toggle("is-ink-focus", enabled);
-    elements.inkFocusButton?.setAttribute("aria-pressed", String(enabled));
-    elements.inkFocusButton?.setAttribute("aria-label", enabled ? "退出全屏手写" : "展开手写画布");
-    elements.inkFocusButton?.setAttribute("title", enabled ? "退出全屏手写" : "展开手写画布");
-    if (enabled) {
-      setMobilePage("ink");
-      closeMobilePanel();
-    }
-    notify(enabled ? "已展开手写画布" : "已退出全屏手写");
-  }
-
-  function renderInkBrushes() {
-    if (!elements.inkBrushPicker) return;
-    elements.inkBrushPicker.innerHTML = "";
-    Object.entries(INK_BRUSHES).forEach(([key, brush]) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.dataset.inkBrush = key;
-      button.dataset.brush = key;
-      button.className = "brush-type-button";
-      button.classList.toggle("is-active", key === state.inkBrush);
-      button.setAttribute("aria-pressed", String(key === state.inkBrush));
-      button.title = `${brush.label}：${brush.note}`;
-      button.innerHTML = `<canvas class="brush-type-button__sample" width="96" height="32" aria-hidden="true"></canvas><span><strong>${brush.label}</strong><small>${brush.note}</small></span>`;
-      elements.inkBrushPicker.append(button);
-      renderBrushSample(button.querySelector("canvas"), key);
-    });
-    const activeBrush = INK_BRUSHES[state.inkBrush] || INK_BRUSHES.fountain;
-    elements.penButton?.setAttribute("title", `笔刷：${activeBrush.label}`);
-    elements.penButton?.setAttribute("aria-label", `笔刷：${activeBrush.label}`);
-  }
-
-  function renderBrushSample(canvas, brush) {
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    const points = [
-      { x: 5, y: 21, pressure: brush === "fountain" || brush === "brush" ? 0.12 : 0.5, index: 0 },
-      { x: 20, y: 17, pressure: 0.3, index: 1 },
-      { x: 38, y: 9, pressure: 0.78, index: 2 },
-      { x: 58, y: 14, pressure: 0.94, index: 3 },
-      { x: 77, y: 8, pressure: 0.52, index: 4 },
-      { x: 91, y: 13, pressure: brush === "fountain" || brush === "brush" ? 0.1 : 0.5, index: 5 },
-    ];
-    const sampleStroke = { mode: "pen", brush, color: "#35413a", size: brush === "marker" || brush === "brush" ? 4.2 : 3.6, seed: 24681357, points };
-    for (let index = 1; index < points.length; index += 1) {
-      const start = Math.max(0, index - 2);
-      drawLatestStrokeSegment(ctx, { ...sampleStroke, points: points.slice(start, index + 1) }, index);
-    }
-    ctx.globalAlpha = 1;
-  }
-
-  function setInkBrush(type) {
-    if (!INK_BRUSHES[type]) return;
-    state.inkBrush = type;
-    renderInkBrushes();
-    setDrawMode("pen");
-    notify(`已切换为${INK_BRUSHES[type].label}`);
-    persistState();
-  }
-
-  function renderInkPalette() {
-    const palette = INK_PALETTES[state.inkPalette] || INK_PALETTES.stationery;
-    const colors = [...palette.colors, ...(state.customInkColors || [])];
-    elements.inkColorPalette.innerHTML = "";
-    colors.forEach((color) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.dataset.inkColor = color;
-      button.style.setProperty("--swatch", color);
-      button.title = `笔刷颜色 ${color}`;
-      button.classList.toggle("is-active", color.toLowerCase() === state.inkColor.toLowerCase());
-      elements.inkColorPalette.append(button);
-    });
-  }
-
-  function setInkColor(color) {
-    state.inkColor = color;
-    renderInkPalette();
-    setDrawMode("pen");
-    persistState();
-  }
-
-  function addCustomInkColor() {
-    const color = elements.customInkColor.value;
-    state.customInkColors = state.customInkColors || [];
-    if (!state.customInkColors.some((candidate) => candidate.toLowerCase() === color.toLowerCase())) {
-      state.customInkColors.push(color);
-    }
-    setInkColor(color);
-    notify("已加入自选色");
-  }
-
-  function setupCanvas() {
-    const canvas = elements.inkCanvas;
-    const ctx = canvas.getContext("2d");
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-
-    canvas.addEventListener("pointerdown", (event) => {
-      if (elements.stylusOnlyToggle.checked && event.pointerType !== "pen") return;
-      if (elements.body.dataset.inputMode !== "ink") setMobilePage("ink");
-      canvas.closest(".canvas-card")?.classList.remove("is-empty");
-      if (drawingPointer !== null) return;
-      drawingPointer = event.pointerId;
-      canvasRevision++;
-      try {
-        canvas.setPointerCapture(event.pointerId);
-      } catch {
-        // Pointer already released; the stroke is still drawn from the events received.
-      }
-      const point = canvasPoint(event);
-      const startingPressure = event.pressure || 0.5;
-      currentStroke = {
-        mode: drawMode,
-        brush: drawMode === "eraser" ? "eraser" : state.inkBrush,
-        color: state.inkColor,
-        size: state.inkSize,
-        seed: Math.floor(Math.random() * 1000000000),
-        points: [{
-          ...point,
-          index: 0,
-          pressure: ["fountain", "brush"].includes(state.inkBrush) ? Math.min(0.16, startingPressure) : startingPressure,
-          tiltX: event.tiltX || 0,
-          tiltY: event.tiltY || 0,
-          twist: event.twist || 0,
-        }],
-      };
-    });
-
-    canvas.addEventListener("pointermove", (event) => {
-      if (drawingPointer !== event.pointerId) return;
-      const samples = typeof event.getCoalescedEvents === "function" ? event.getCoalescedEvents() : [event];
-      (samples.length ? samples : [event]).forEach((sample) => {
-        const rawPoint = canvasPoint(sample);
-        const pressure = sample.pressure || event.pressure || 0.5;
-        if (!currentStroke) return;
-        const previous = currentStroke.points[currentStroke.points.length - 1];
-        const smoothing = Math.min(0.8, Math.max(0, Number(state.inkSmoothing || 0) / 100));
-        const response = 1 - smoothing * 0.72;
-        const point = previous
-          ? {
-              x: previous.x + (rawPoint.x - previous.x) * response,
-              y: previous.y + (rawPoint.y - previous.y) * response,
-            }
-          : rawPoint;
-        currentStroke.points.push({
-          ...point,
-          index: currentStroke.points.length,
-          pressure,
-          tiltX: sample.tiltX || event.tiltX || 0,
-          tiltY: sample.tiltY || event.tiltY || 0,
-          twist: sample.twist || event.twist || 0,
-        });
-        drawLatestStrokeSegment(ctx, currentStroke);
-      });
-    });
-
-    canvas.addEventListener("pointerup", finishDrawing);
-    canvas.addEventListener("pointercancel", finishDrawing);
-    canvas.addEventListener("lostpointercapture", finishDrawing);
-  }
 
   function clampInk(value, min = 0, max = 1) {
     return Math.min(max, Math.max(min, value));
@@ -395,12 +213,9 @@ const journalInk = (() => {
     ctx.fill();
   }
 
-  function drawLatestStrokeSegment(ctx, stroke, explicitSegmentIndex) {
-    const points = stroke.points;
-    if (points.length < 2) return;
-    const current = points[points.length - 1];
-    const previous = points[points.length - 2];
-    const segmentIndex = explicitSegmentIndex ?? current.index ?? points.length - 1;
+  function drawSegment(ctx, stroke, segmentIndex) {
+    const current = stroke.points[segmentIndex];
+    const previous = stroke.points[segmentIndex - 1];
     const brush = stroke.mode === "eraser" ? "eraser" : INK_BRUSHES[stroke.brush] ? stroke.brush : "fountain";
     prepareInkContext(ctx, stroke);
 
@@ -413,62 +228,22 @@ const journalInk = (() => {
     if (brush === "brush") drawBrushSegment(ctx, stroke, previous, current, segmentIndex);
   }
 
-  function canvasPoint(event) {
-    const rect = elements.inkCanvas.getBoundingClientRect();
-    return {
-      x: ((event.clientX - rect.left) / rect.width) * elements.inkCanvas.width,
-      y: ((event.clientY - rect.top) / rect.height) * elements.inkCanvas.height,
-    };
-  }
-
-  function finishDrawing(event) {
-    if (drawingPointer === null || (event && drawingPointer !== event.pointerId)) return;
-    drawingPointer = null;
-    if (currentStroke && ["fountain", "brush"].includes(currentStroke.brush) && currentStroke.points.length > 2) {
-      const taperCount = Math.min(5, currentStroke.points.length - 1);
-      currentStroke.points.slice(-taperCount).forEach((point, index) => {
-        const remaining = taperCount - index;
-        point.pressure = Math.max(0.08, (point.pressure || 0.5) * (remaining / taperCount));
-      });
-    }
-    if (currentStroke?.points.length === 1) {
-      const point = currentStroke.points[0];
-      const ctx = elements.inkCanvas.getContext("2d");
-      drawInkDot(ctx, currentStroke, point);
-    }
-    if (currentStroke?.points.length) {
-      currentEntry().strokes.push(currentStroke);
-      inkRedoByDate.set(pageHistoryKey(), []);
-    }
-    currentStroke = null;
-    currentEntry().ink = "";
-    updateInkHistoryButtons();
-    restoreInk();
-    persistState();
-  }
-
   function restoreInk() {
     const revision = ++canvasRevision;
     const canvas = elements.inkCanvas;
     const ctx = canvas.getContext("2d");
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     const entry = currentEntry();
-    if (Array.isArray(entry.strokes) && entry.strokes.length) {
-      replayStrokes(entry.strokes);
-      updateInkHistoryButtons();
-      return;
-    }
-    if (!entry.ink) {
-      updateInkHistoryButtons();
-      return;
-    }
+    const hasStrokes = Array.isArray(entry.strokes) && entry.strokes.length > 0;
+    canvas.closest?.(".canvas-card")?.classList.toggle("is-empty", !hasStrokes && !entry.ink);
+    if (hasStrokes) return replayStrokes(entry.strokes);
+    if (!entry.ink) return;
     const image = new Image();
     image.addEventListener("load", () => {
       if (revision !== canvasRevision) return;
       ctx.drawImage(image, 0, 0, canvas.width, image.naturalHeight * canvas.width / image.naturalWidth);
     });
     image.src = entry.ink;
-    updateInkHistoryButtons();
   }
 
   function replayStrokes(strokes) {
@@ -483,8 +258,7 @@ const journalInk = (() => {
         return;
       }
       for (let index = 1; index < stroke.points.length; index += 1) {
-        const start = Math.max(0, index - 2);
-        drawLatestStrokeSegment(ctx, { ...stroke, points: stroke.points.slice(start, index + 1) }, index);
+        drawSegment(ctx, stroke, index);
       }
     });
     ctx.globalCompositeOperation = "source-over";
@@ -493,112 +267,5 @@ const journalInk = (() => {
     ctx.setLineDash([]);
   }
 
-  function updateInkHistoryButtons() {
-    const entry = currentEntry();
-    const redo = inkRedoByDate.get(pageHistoryKey()) || [];
-    if (elements.undoInkButton) elements.undoInkButton.disabled = !entry.strokes.length;
-    if (elements.redoInkButton) elements.redoInkButton.disabled = !redo.length;
-    // An empty handwriting page says, once, that it can be written on.
-    elements.inkCanvas?.closest?.(".canvas-card")?.classList.toggle("is-empty", !entry.strokes.length && !entry.ink);
-  }
-
-  function undoInk() {
-    const entry = currentEntry();
-    const stroke = entry.strokes.pop();
-    if (!stroke) return;
-    const historyKey = pageHistoryKey();
-    const redo = inkRedoByDate.get(historyKey) || [];
-    redo.push(stroke);
-    inkRedoByDate.set(historyKey, redo);
-    restoreInk();
-    persistState();
-  }
-
-  function redoInk() {
-    const historyKey = pageHistoryKey();
-    const redo = inkRedoByDate.get(historyKey) || [];
-    const stroke = redo.pop();
-    if (!stroke) return;
-    currentEntry().strokes.push(stroke);
-    inkRedoByDate.set(historyKey, redo);
-    restoreInk();
-    persistState();
-  }
-
-  function clearInk() {
-    const entry = currentEntry();
-    if (!entry.strokes.length && !entry.ink) return;
-    // No confirmation: clearing is undoable from the toast, like deleting a page.
-    const previous = { ink: entry.ink, strokes: entry.strokes, key: pageHistoryKey() };
-    const canvas = elements.inkCanvas;
-    canvas.getContext("2d").clearRect(0, 0, canvas.width, canvas.height);
-    entry.ink = "";
-    entry.strokes = [];
-    inkRedoByDate.set(pageHistoryKey(), []);
-    updateInkHistoryButtons();
-    persistState();
-    notify("手写页已清空", {
-      label: "撤销",
-      run: () => {
-        if (pageHistoryKey() !== previous.key) return;
-        const current = currentEntry();
-        current.ink = previous.ink;
-        current.strokes = previous.strokes;
-        restoreInk();
-        persistState();
-      },
-    });
-  }
-
-  function setDrawMode(mode) {
-    drawMode = mode;
-    elements.penButton.classList.toggle("is-active", mode === "pen");
-    elements.eraserButton.classList.toggle("is-active", mode === "eraser");
-  }
-
-  function bindInkControls() {
-    elements.penButton.addEventListener("click", () => setDrawMode("pen"));
-    elements.eraserButton.addEventListener("click", () => setDrawMode("eraser"));
-    elements.undoInkButton.addEventListener("click", undoInk);
-    elements.redoInkButton.addEventListener("click", redoInk);
-    elements.clearInkButton.addEventListener("click", clearInk);
-    elements.inkSizeRange.addEventListener("input", () => {
-      state.inkSize = Number(elements.inkSizeRange.value);
-      persistState();
-    });
-    elements.inkSmoothingRange.addEventListener("input", () => {
-      state.inkSmoothing = Number(elements.inkSmoothingRange.value);
-      persistState();
-    });
-    elements.inkPaletteSelect.addEventListener("change", () => {
-      state.inkPalette = elements.inkPaletteSelect.value;
-      const palette = INK_PALETTES[state.inkPalette] || INK_PALETTES.stationery;
-      setInkColor(palette.colors[0]);
-      notify(`画笔套色：${journalAppearance.selectedOptionLabel(elements.inkPaletteSelect)}`);
-    });
-    elements.addInkColorButton.addEventListener("click", addCustomInkColor);
-    elements.customInkColor.addEventListener("keydown", (event) => {
-      if (event.key === "Enter") {
-        event.preventDefault();
-        addCustomInkColor();
-      }
-    });
-    elements.inkColorPalette.addEventListener("click", (event) => {
-      const button = event.target.closest("[data-ink-color]");
-      if (!button) return;
-      setInkColor(button.dataset.inkColor);
-      notify("已换画笔颜色");
-    });
-    elements.inkBrushPicker?.addEventListener("click", (event) => {
-      const button = event.target.closest("[data-ink-brush]");
-      if (!button) return;
-      setInkBrush(button.dataset.inkBrush);
-    });
-  }
-
-  return {
-    bindInkControls, renderInkBrushes, renderInkPalette, restoreInk,
-    setInkFocus, setInkOptionsExpanded, setupCanvas, finishDrawing,
-    clearRedo,
-  };
+  return { restoreInk };
 })();

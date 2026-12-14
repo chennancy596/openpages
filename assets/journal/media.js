@@ -8,7 +8,8 @@ const MEDIA_INLINE_LIMIT = 2048;
 let mediaDbPromise = null;
 let mediaStoreAvailable = false;
 const persistedMediaIds = new Set();
-const mediaWritesInFlight = new Set();
+const mediaWritesInFlight = new Map();
+const retiredMediaIds = new Set();
 let storedMediaRefs = new Set();
 let mediaHydrated = false;
 // Missing strokes become empty arrays so the canvas can render. Retain the
@@ -59,10 +60,16 @@ function mediaTransaction(mode, work) {
   return openMediaDb().then((db) => new Promise((resolve, reject) => {
     if (!db) return reject(new Error("IndexedDB unavailable"));
     const transaction = db.transaction(MEDIA_STORE, mode);
-    const result = work(transaction.objectStore(MEDIA_STORE));
+    let result;
     transaction.addEventListener("complete", () => resolve(result));
-    transaction.addEventListener("error", () => reject(transaction.error));
     transaction.addEventListener("abort", () => reject(transaction.error || new Error("aborted")));
+    try {
+      result = work(transaction.objectStore(MEDIA_STORE));
+    } catch (error) {
+      // A synchronous put failure must also roll back earlier requests in this batch.
+      transaction.abort();
+      reject(error);
+    }
   }));
 }
 
@@ -73,7 +80,11 @@ function serializeStateForStorage(snapshot) {
   const pending = new Map();
   const reference = (value, id) => {
     refs.add(id);
-    if (!persistedMediaIds.has(id)) pending.set(id, value);
+    // The transaction may start after the next pen stroke. Freeze the array
+    // for this hash, once per new value, without copying stored handwriting.
+    if (!persistedMediaIds.has(id) && !pending.has(id)) {
+      pending.set(id, Array.isArray(value) ? clonePageValue(value) : value);
+    }
     return `${MEDIA_REF_PREFIX}${id}`;
   };
   const json = JSON.stringify(snapshot, (key, value) => {
@@ -101,47 +112,78 @@ function serializeStateForStorage(snapshot) {
   return { json, refs, pending };
 }
 
-function writePendingMedia(pending) {
-  const fresh = [...pending].filter(([id]) => !mediaWritesInFlight.has(id));
-  if (!fresh.length) return;
-  fresh.forEach(([id]) => mediaWritesInFlight.add(id));
-  mediaTransaction("readwrite", (store) => fresh.forEach(([id, value]) => store.put(value, id)))
-    .then(() => {
-      fresh.forEach(([id]) => persistedMediaIds.add(id));
-      fresh.forEach(([id]) => mediaWritesInFlight.delete(id));
-      if (hasPendingChanges) flushState();
-    })
-    .catch((error) => {
-      fresh.forEach(([id]) => mediaWritesInFlight.delete(id));
-      hasPendingChanges = true;
-      setSaveState("error");
-      notify(error?.name === "QuotaExceededError" ? "设备空间不足，图片和手写未能保存，请先导出备份" : "图片和手写保存失败，请先导出备份");
+// Imports and autosaves can share an outstanding transaction for the same bytes.
+async function storeMediaBatch(pending) {
+  const fresh = new Map();
+  const waiting = new Set();
+  for (const [id, value] of pending) {
+    const write = mediaWritesInFlight.get(id);
+    if (write) waiting.add(write);
+    else if (!persistedMediaIds.has(id)) fresh.set(id, value);
+  }
+  if (fresh.size) {
+    const write = mediaTransaction("readwrite", store => {
+      for (const [id, value] of fresh) store.put(value, id);
+    }).then(() => {
+      for (const id of fresh.keys()) {
+        persistedMediaIds.add(id);
+        // An abandoned import must not strand its uncommitted bytes forever.
+        retiredMediaIds.add(id);
+      }
+    }).finally(() => {
+      for (const id of fresh.keys()) mediaWritesInFlight.delete(id);
     });
+    for (const id of fresh.keys()) mediaWritesInFlight.set(id, write);
+    waiting.add(write);
+  }
+  await Promise.all(waiting);
 }
 
-// Deletes stored media that the last successful save no longer references.
+async function writePendingMedia(pending) {
+  try {
+    await storeMediaBatch(pending);
+  } catch (error) {
+    // The photo may already have been removed and that change saved.
+    if (!hasPendingChanges) return;
+    setSaveState("error");
+    notify(error?.name === "QuotaExceededError" ? "设备空间不足，图片和手写未能保存，请先导出备份" : "图片和手写保存失败，请先导出备份");
+    return;
+  }
+  commitPendingState();
+}
+
+// Only retire IDs this book actually dropped. An unreferenced key in the
+// database can belong to an import another window is still preparing.
+function recordMediaCommit(refs, { external = false } = {}) {
+  for (const id of storedMediaRefs) {
+    if (refs.has(id)) continue;
+    if (external) persistedMediaIds.delete(id);
+    else retiredMediaIds.add(id);
+  }
+  for (const id of refs) retiredMediaIds.delete(id);
+  storedMediaRefs = refs;
+  missingBookMedia = false;
+  mediaHydrated = mediaStoreAvailable;
+  scheduleMediaCleanup();
+}
+
 function scheduleMediaCleanup() {
-  if (!mediaStoreAvailable || !mediaHydrated) return;
+  if (!mediaStoreAvailable || !mediaHydrated || !retiredMediaIds.size) return;
   journalJobs.delay("media-cleanup", 8000, () => {
-    const keep = new Set([...storedMediaRefs, ...mediaWritesInFlight]);
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY) || "";
-      for (const match of raw.matchAll(/opmedia:v1:([0-9a-z-]+)/g)) keep.add(match[1]);
-    } catch {
-      return;
-    }
-    mediaTransaction("readwrite", (store) => {
-      const request = store.openKeyCursor();
-      request.addEventListener("success", () => {
-        const cursor = request.result;
-        if (!cursor) return;
-        if (!keep.has(cursor.key)) {
-          store.delete(cursor.key);
-          persistedMediaIds.delete(cursor.key);
-          dataUrlRefCache.forEach((id, value) => { if (id === cursor.key) dataUrlRefCache.delete(value); });
-        }
-        cursor.continue();
-      });
+    mediaTransaction("readwrite", store => {
+      // Recheck the durable book inside the transaction, not when queuing it.
+      if (hasPendingChanges || localStorage.getItem(STORAGE_KEY) !== lastStoredJournal) return;
+      for (const id of retiredMediaIds) {
+        if (mediaWritesInFlight.has(id)) continue;
+        retiredMediaIds.delete(id);
+        if (storedMediaRefs.has(id)) continue;
+        store.delete(id);
+        // A later retry can safely rewrite the bytes if this transaction aborts.
+        persistedMediaIds.delete(id);
+      }
+      for (const [value, id] of dataUrlRefCache) {
+        if (!persistedMediaIds.has(id)) dataUrlRefCache.delete(value);
+      }
     }).catch(() => {});
   });
 }
@@ -195,9 +237,9 @@ async function hydrateStoredMedia() {
     }
     return;
   }
-  mediaHydrated = true;
   missingBookMedia = missing.size > 0;
-  if (missing.size) window.setTimeout(() => notify(`有 ${missing.size} 份图片或手写没有找到，可从备份导入恢复`), 600);
+  mediaHydrated = !missingBookMedia;
+  if (missingBookMedia) window.setTimeout(() => notify(`有 ${missing.size} 份图片或手写没有找到，已暂停保存。请刷新重试或从完整备份恢复`), 600);
 }
 
 // Replaces media references in `target` with the stored values.
@@ -225,7 +267,7 @@ async function resolveMediaInto(target, refs = collectMediaRefs(target)) {
 
 // Moves media still stored inline in localStorage into IndexedDB on first launch after the upgrade.
 function migrateInlineMedia() {
-  if (!mediaStoreAvailable) return;
-  const raw = localStorage.getItem(STORAGE_KEY) || "";
+  if (!mediaStoreAvailable || !mediaHydrated) return;
+  const raw = lastStoredJournal || "";
   if (raw.includes('"data:') || raw.includes('"strokes":[{')) flushState();
 }

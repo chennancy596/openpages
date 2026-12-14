@@ -46,7 +46,7 @@ function appearance() {
     for (const name of [
       "themeSelect", "themePresetPicker", "themeApplyState", "coverThemeSelect", "coverStyleSelect",
       "customCoverColor", "customPageAccent", "paperToneSelect", "coverDisplaySelect", "decorativePrintToggle",
-      "inkSizeRange", "inkSmoothingRange", "inkPaletteSelect", "pageStyleTabs", "pagePalettePicker",
+      "inkSmoothingRange", "inkPaletteSelect", "pageStyleTabs", "pagePalettePicker",
       "pageIllustrationPicker", "journalSpread", "rightDock",
     ]) elements[name] = control();
     const dock = elements.rightDock;
@@ -57,7 +57,7 @@ function appearance() {
     renderRibbon = () => ribbons++;
     renderPackShelf = () => shelves++;
     persistState = () => saves++;
-    journalInk.renderInkPalette = journalInk.renderInkBrushes = journalHealth.renderHealthConnection = notify = () => {};
+    journalHealth.renderHealthConnection = notify = () => {};
     journalAppearance.bindAppearanceControls();
     function choose(name, value, event = "change") {
       elements[name].value = value;

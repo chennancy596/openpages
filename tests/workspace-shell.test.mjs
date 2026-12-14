@@ -55,7 +55,8 @@ test("editing side, toolbar state and accessible selection change together", () 
 test("brush settings have one visibility state and close when changing input", () => {
   const { run } = app();
   assert.equal(run(`
-    journalInk.setInkOptionsExpanded(true);
+    elements.penOptions.hidden = true;
+    markTools.setOptionsOpen(true);
     !elements.penOptions.hidden && elements.inkOptionsToggle.attributes["aria-expanded"] === "true";
   `), true);
   assert.equal(run(`
@@ -150,11 +151,11 @@ test("all responsive canvas ratios match the logical drawing surface", () => {
 test("moving toolbars does not duplicate element IDs", () => {
   const ids = [...read("index.html").matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]);
   assert.equal(new Set(ids).size, ids.length);
-  for (const id of ["journalEditor", "inkCanvas", "penOptions", "saveState", "clearInkButton", "inkFocusButton"]) assert.equal(ids.filter((value) => value === id).length, 1);
+  for (const id of ["journalEditor", "inkCanvas", "penOptions", "saveState", "inkPaletteSelect", "inkOptionsToggle", "inkFocusButton"]) assert.equal(ids.filter((value) => value === id).length, 1);
 });
 
 test("the new shell is included in build and offline assets", () => {
-  for (const name of ["index.html", "scripts/build-web.mjs", "service-worker.js"]) assert.ok(read(name).includes("app.css"), name);
+  for (const name of ["index.html", "scripts/collect-site.mjs", "service-worker.js"]) assert.ok(read(name).includes("app.css"), name);
 });
 
 test("card export uses only decorative stickers, in order, up to six", () => {
@@ -237,4 +238,21 @@ test("passive hints cannot replace an undo or appear over unsaved writing", () =
     hasPendingChanges = false;
     undoProtected && editsProtected && canShowHint();
   `), true);
+});
+
+test("each saved legacy brush replays into the original canvas without changing the journal", () => {
+  const { run, context } = app();
+  const lines = [];
+  const ctx = new Proxy({}, { get: (target, key) => target[key] ?? (() => lines.push(key)) });
+  context.canvas = { width: 900, height: 1260, getContext: () => ctx };
+  const unchanged = run(`
+    elements.inkCanvas = canvas;
+    const points = [{x:20, y:40, pressure:0.7}, {x:25, y:42, pressure:0.3}, {x:35, y:55, pressure:0.6}];
+    const strokes = currentEntry().strokes = Object.keys(INK_BRUSHES).map(brush => ({brush, points}));
+    const before = JSON.stringify(strokes);
+    journalInk.restoreInk();
+    before === JSON.stringify(strokes);
+  `);
+  assert.ok(unchanged);
+  assert.ok(lines.includes("stroke") && lines.includes("fill"));
 });

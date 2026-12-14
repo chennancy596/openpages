@@ -172,3 +172,75 @@ test("a renamed partial backup explains the missing media before replacing a jou
   assert.equal(run("state.lastExportedAt"), file.lastExportedAt);
   assert.equal(run("state.backupSource"), undefined);
 });
+
+test("a blank-looking date with a saved version cannot be replaced by a day import", async () => {
+  const { run, raw, restore, prompts } = book();
+  run(`
+    currentEntry().html = currentEntry().text = "";
+    currentEntry().versions = [{ id: "kept", savedAt: "2026-10-01", data: { text:"仍要保留" } }];
+    flushState();
+  `);
+  const before = raw();
+  await restore({date:"2026-11-18", entry:{mode:"daily",text:"另一份"}});
+  assert.equal(raw(), before);
+  assert.equal(prompts.length, 0);
+});
+
+test("a concurrent edit during media import aborts replacement even with identical save timestamps", async () => {
+  const { run, raw, restore, messages } = book();
+  run(`
+    mediaStoreAvailable = true;
+    let resume;
+    mediaTransaction = () => new Promise(resolve => { resume = resolve; });
+  `);
+  const restoring = restore({ ...backup, entries: { [day]: { photos: [{ src: "data:image/png;base64," + "A".repeat(3000) }] } } });
+  await new Promise(resolve => setImmediate(resolve));
+  run(`
+    const other = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    other.entries["2026-11-18"].text = "其他窗口正在写";
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(other));
+    resume();
+  `);
+  const latest = raw();
+  await restoring;
+  assert.equal(raw(), latest);
+  assert.equal(run("currentEntry().text"), "原稿");
+  assert.match(messages.at(-1), /暂停导入/);
+});
+
+test("an import that loses its original during rendering never writes the candidate into another tab", async () => {
+  const { run, raw, restore } = book();
+  run(`
+    const other = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    other.entries["2026-11-18"].text = "更晚的记录";
+    other.lastSavedAt = new Date(Date.now() + 1000).toISOString();
+    renderRestoredBook = () => {
+      if (state.selectedDate === "2025-04-03") localStorage.setItem(STORAGE_KEY, JSON.stringify(other));
+    };
+  `);
+  await restore(backup);
+  assert.equal(raw(), run("JSON.stringify(other)"));
+  assert.equal(run("currentEntry().text"), "原稿");
+  assert.equal(run("hasPendingChanges"), false);
+});
+
+test("duplicate spread IDs are rejected before a backup can conflate unrelated drafts", async () => {
+  const { restore, raw, prompts } = book();
+  const before = raw();
+  await restore({ ...backup, entries: { [day]: {pageGroups: [{id:"dup",text:"第一份"},{id:"dup",text:"第二份"}]} } });
+  assert.equal(prompts.length, 0);
+  assert.equal(raw(), before);
+});
+
+test("missing media only permits a full-book recovery and successful recovery enables saving again", async () => {
+  const { run, restore, prompts, raw } = book();
+  run("missingBookMedia = true; mediaHydrated = false; mediaStoreAvailable = true;");
+  const before = raw();
+  await restore({date:day,entry:{mode:"daily",text:"外部日页"}});
+  assert.equal(raw(), before);
+  assert.equal(prompts.length, 0);
+  await restore(backup);
+  assert.equal(run("missingBookMedia"), false);
+  assert.equal(run('currentEntry().text="恢复后补记"; flushState()'), true);
+  assert.match(raw(), /恢复后补记/);
+});

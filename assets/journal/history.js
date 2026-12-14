@@ -1,9 +1,8 @@
 // Page history: an automatic copy is kept before a page is edited (at most every 30 minutes),
 // plus copies saved by hand. Restoring first keeps the current content, so it can be undone.
-const VERSION_FIELDS = [
-  "title", "mode", "mood", "text", "html", "focus", "tasks", "tags", "fragments", "bullets",
-  "metrics", "stamp", "pagePalette", "pageAccent", "habits", "week", "modules", "strokes", "marks", "stickers", "photos",
-];
+// A restore changes page content, not the user's current bookmark, unfinished
+// inputs, or the history list. Older copies may not contain the paper or ink.
+const VERSION_FIELDS = PAGE_GROUP_FIELDS.filter(field => !["bookmarked", "drafts", "versions"].includes(field));
 const AUTO_VERSION_GAP_MS = 30 * 60_000;
 const AUTO_VERSION_LIMIT = 6;
 const AUTO_VERSION_DAYS = 30;
@@ -11,7 +10,9 @@ const MANUAL_VERSION_LIMIT = 12;
 const autoVersionTimes = new Map();
 
 function versionData(source) {
-  return Object.fromEntries(VERSION_FIELDS.map((field) => [field, clonePageValue(source[field])]));
+  return Object.fromEntries(VERSION_FIELDS
+    .filter(field => Object.hasOwn(source, field))
+    .map(field => [field, clonePageValue(source[field])]));
 }
 
 function pruneVersions(versions) {
@@ -26,8 +27,12 @@ function pruneVersions(versions) {
 }
 
 function addEntryVersion(entry, data, kind) {
-  const previous = entry.versions[entry.versions.length - 1];
-  if (previous && JSON.stringify(previous.data) === JSON.stringify(data)) return false;
+  const previous = entry.versions.at(-1);
+  if (previous && JSON.stringify(previous.data) === JSON.stringify(data)) {
+    // A deliberate save or pre-restore copy must survive the 30-day auto expiry.
+    if (previous.kind !== "auto" || kind === "auto") return false;
+    entry.versions.pop();
+  }
   entry.versions = pruneVersions([...entry.versions, { id: crypto.randomUUID(), savedAt: new Date().toISOString(), kind, data }]);
   return true;
 }
@@ -39,9 +44,11 @@ function autoSaveVersionBeforeEdit() {
   const group = entry?.pageGroups?.[entry.activePageGroup || 0];
   if (!group || !Array.isArray(entry.versions)) return;
   const historyKey = `${key}:${group.id}`;
-  const last = autoVersionTimes.get(historyKey);
-  if (last && Date.now() - last < AUTO_VERSION_GAP_MS) return;
-  autoVersionTimes.set(historyKey, Date.now());
+  const last = autoVersionTimes.get(historyKey)
+    ?? Date.parse(entry.versions.findLast(version => version.kind === "auto")?.savedAt);
+  const now = Date.now();
+  if (now >= last && now - last < AUTO_VERSION_GAP_MS) return;
+  autoVersionTimes.set(historyKey, now);
   if (!hasUserContent(group, key)) return;
   if (addEntryVersion(entry, versionData(group), "auto")) renderPageHistory();
 }
@@ -66,10 +73,10 @@ function restoreEntryVersion(id) {
   const snapshot = entry.versions.find((version) => version.id === id);
   if (!snapshot) return;
   addEntryVersion(entry, versionData(entry), "restore");
-  Object.assign(entry, clonePageValue(snapshot.data));
+  Object.assign(entry, versionData(snapshot.data));
   forgetPageSteps(markHistory);
   forgetPageSteps(markFuture);
-  journalInk.clearRedo(pageHistoryKey());
+
   autoVersionTimes.set(pageHistoryKey(), Date.now());
   loadEntryIntoForm();
   persistState();
@@ -80,9 +87,23 @@ function formatVersionTime(value) {
   return new Date(value).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
 }
 
+function historySummary(page) {
+  const text = page.text?.trim() || plainTextFromHtml(page.html || "").trim();
+  const count = list => Array.isArray(list) ? list.length : 0;
+  const photos = count(page.photos) + (page.stickers?.filter(item => item.type === "photo").length || 0);
+  const strokes = count(page.strokes) + count(page.marks) + count(page.marks?.left) + count(page.marks?.right);
+  const labels = [
+    photos && photos + " 张照片",
+    strokes ? strokes + " 笔手写" : page.ink && "手写",
+    count(page.tasks) && page.tasks.length + " 项待办",
+    text.replace(/\s+/g, " ").slice(0, 36),
+  ].filter(Boolean);
+  return labels.join(" · ") || page.title || "无文字内容";
+}
+
 function renderPageHistory() {
   if (!elements.pageHistoryList) return;
-  const versions = currentEntry().versions || [];
+  const versions = pruneVersions(currentEntry().versions);
   elements.pageHistoryMeta.textContent = versions.length ? `${versions.length} 个版本` : "暂无";
   elements.pageHistoryList.replaceChildren();
   if (!versions.length) {
@@ -94,9 +115,7 @@ function renderPageHistory() {
   }
   const kindLabels = { auto: "编辑前", restore: "恢复前", manual: "手动" };
   [...versions].reverse().forEach((version) => {
-    const text = plainTextFromHtml(version.data?.html || "").trim() || version.data?.text?.trim() || "";
-    const strokes = Array.isArray(version.data?.strokes) ? version.data.strokes.length : 0;
-    const summary = text.replace(/\s+/g, " ").slice(0, 36) || (strokes ? `${strokes} 笔手写` : "无文字内容");
+    const summary = historySummary(version.data || {});
     const row = document.createElement("div");
     row.className = "trash-item";
     row.innerHTML = `<div><strong>${escapeHtml(formatVersionTime(version.savedAt))} · ${kindLabels[version.kind] || "手动"}</strong><small>${escapeHtml(summary)}</small></div><button type="button">恢复</button>`;
@@ -131,6 +150,8 @@ function deleteCurrentPage() {
   syncEntryFromForm();
   syncPageGroup(entry, key);
   pruneTrash();
+  forgetPageSteps(markHistory);
+  forgetPageSteps(markFuture);
   const deletedAt = new Date().toISOString();
   const trashId = crypto.randomUUID();
   state.trash.unshift(hasMultipleGroups
@@ -143,7 +164,7 @@ function deleteCurrentPage() {
   } else {
     delete state.entries[key];
   }
-  journalInk.clearRedo(`${key}:`);
+
   selectedStickerId = null;
   dirtyEntryKeys.add(key);
   loadEntryIntoForm();
@@ -206,11 +227,11 @@ function renderTrash() {
   }
   state.trash.forEach((item) => {
     const group = trashedGroups(item)[0] || {};
-    const text = plainTextFromHtml(group.html || "").trim() || group.text?.trim() || "";
+    const summary = historySummary(group);
     const daysLeft = Math.max(1, Math.ceil((Date.parse(item.deletedAt) + TRASH_RETENTION_DAYS * 86_400_000 - Date.now()) / 86_400_000));
     const row = document.createElement("div");
     row.className = "trash-item";
-    row.innerHTML = `<div><strong>${escapeHtml(item.date)} · ${escapeHtml(group.title || LAYOUT_LABELS[group.mode] || "内页")}</strong><small>${escapeHtml(text.replace(/\s+/g, " ").slice(0, 40) || "无文字内容")} · 剩 ${daysLeft} 天</small></div><button type="button" data-trash-action="restore">恢复</button><button type="button" data-trash-action="purge">彻底删除</button>`;
+    row.innerHTML = `<div><strong>${escapeHtml(item.date)} · ${escapeHtml(group.title || LAYOUT_LABELS[group.mode] || "内页")}</strong><small>${escapeHtml(summary)} · 剩 ${daysLeft} 天</small></div><button type="button" data-trash-action="restore">恢复</button><button type="button" data-trash-action="purge">彻底删除</button>`;
     row.querySelector('[data-trash-action="restore"]').addEventListener("click", () => restoreTrashItem(item.id));
     row.querySelector('[data-trash-action="purge"]').addEventListener("click", () => purgeTrashItem(item.id));
     elements.trashList.append(row);
@@ -234,7 +255,7 @@ function restoreTrashItem(id) {
     entry.pageGroups = groups;
   } else {
     normalizeEntry(entry, key);
-    const blank = entry.pageGroups.length === 1 && !hasUserContent(entry, key);
+    const blank = entry.pageGroups.length === 1 && !entry.versions.length && !hasUserContent(entry, key);
     const ids = new Set(blank ? [] : entry.pageGroups.map((group) => group.id));
     groups.forEach((group) => { if (ids.has(group.id)) group.id = crypto.randomUUID(); });
     target = blank ? 0 : entry.pageGroups.length;

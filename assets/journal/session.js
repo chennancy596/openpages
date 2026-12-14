@@ -8,7 +8,6 @@ const elements = {
   topDatePicker: $("#topDatePicker"),
   topDateText: $("#topDateText"),
   todayButton: $("#todayButton"),
-  footerTodayButton: $("#footerTodayButton"),
   calendarScaleButtons: $$('[data-calendar-scale]'),
   prevDayButton: $("#prevDayButton"),
   nextDayButton: $("#nextDayButton"),
@@ -142,17 +141,7 @@ const elements = {
   dockOverlay: $("#dockOverlay"),
   mobilePageButtons: $$("[data-mobile-page-target]"),
   inkCanvas: $("#inkCanvas"),
-  penButton: $("#penButton"),
-  eraserButton: $("#eraserButton"),
-  clearInkButton: $("#clearInkButton"),
-  undoInkButton: $("#undoInkButton"),
-  redoInkButton: $("#redoInkButton"),
   inkPaletteSelect: $("#inkPaletteSelect"),
-  inkColorPalette: $("#inkColorPalette"),
-  inkBrushPicker: $("#inkBrushPicker"),
-  customInkColor: $("#customInkColor"),
-  addInkColorButton: $("#addInkColorButton"),
-  inkSizeRange: $("#inkSizeRange"),
   inkSmoothingRange: $("#inkSmoothingRange"),
   stylusOnlyToggle: $("#stylusOnlyToggle"),
   inkOptionsToggle: $("#inkOptionsToggle"),
@@ -164,6 +153,7 @@ const elements = {
   reviewFilters: $("#reviewFilters"),
   reviewFilterToggle: $("#reviewFilterToggle"),
   reviewProgressFilter: $("#reviewProgressFilter"),
+  reviewMediaFilter: $("#reviewMediaFilter"),
   reviewTypeFilter: $("#reviewTypeFilter"),
   reviewTagFilter: $("#reviewTagFilter"),
   reviewStartDate: $("#reviewStartDate"),
@@ -200,4 +190,4 @@ const elements = {
 // Only parse it during a conflict, never on the typing path.
 let lastStoredJournal = null;
 let state = loadState();
-let knownStoredRevision = readStoredRevision();
+let knownStoredRevision = state.lastSavedAt || null;

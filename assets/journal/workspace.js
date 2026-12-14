@@ -7,7 +7,9 @@ function scheduleToastHide(delay) {
     // Passive hints wait until the phone keyboard closes. Save errors and undo actions stay live.
     if (elements.actionToast.matches(".is-hint") && elements.body.classList.contains("is-writing") && isTouchNotebook()) return;
     // An action toast stays while the pointer or keyboard focus is on it.
-    if (elements.actionToast.matches(".has-action:is(:hover, :focus-within)")) return scheduleToastHide(1500);
+    if (elements.actionToast.classList.contains("has-action") &&
+        (elements.body.matches(".is-sidebar-open, .has-dock-open") ||
+         elements.actionToast.matches(":hover, :focus-within"))) return scheduleToastHide(1500);
     elements.actionToast.classList.remove("is-visible", "has-action");
     elements.actionToast.replaceChildren();
   }, delay);
@@ -57,61 +59,8 @@ function appendEmptyState(parent, text, tagName = "li") {
   parent.append(empty);
 }
 
-function showBooks() {
-  try {
-    const books = [{ id: "", name: "我的手帐" }, ...localBooks()];
-    $("#bookChoices").replaceChildren(...books.map(({ id, name }) => {
-      const button = document.createElement("button");
-      button.textContent = name + (id === bookId ? " · 当前" : "");
-      button.disabled = id === bookId;
-      button.onclick = () => openBook(id);
-      return button;
-    }));
-    $("#bookDialog").showModal();
-  } catch { notify("书架读取失败，请先备份本册"); }
-}
-
-function openBook(id) {
-  if (hasPendingChanges && !flushState()) {
-    $("#bookDialog").close();
-    return notify("本册尚未保存，请确认保存成功后再切换");
-  }
-  location.assign(location.pathname + (id ? "?book=" + id : ""));
-}
-
 function bindJournalExtras() {
-  for (const trigger of [elements.privacyButton, $("#shadeMobile")]) {
-    trigger.onclick = () => $("#privacyShade").showModal();
-  }
-  $("#bookshelf").onclick = showBooks;
-  if (bookId) $("#returnToNotebook span").textContent = localBooks().find((book) => book.id === bookId)?.name || "我的手帐";
-  $("#createBook").onsubmit = (event) => {
-    event.preventDefault();
-    const name = $("#newBookName").value.trim();
-    try {
-      const books = localBooks();
-      if (!name || name === "我的手帐" || books.some((book) => book.name === name)) {
-        $("#bookHint").textContent = "请取一个尚未使用的名字";
-        return;
-      }
-      const id = crypto.randomUUID();
-      localStorage.setItem(BOOK_LIST_KEY, JSON.stringify([...books, { id, name }]));
-      $("#newBookName").value = "";
-      openBook(id);
-    } catch { $("#bookHint").textContent = "无法创建手帐，请检查本机存储空间"; }
-  };
-  $("#cutoutFile").onchange = async (event) => {
-    const file = event.target.files[0];
-    event.target.value = "";
-    if (!file) return;
-    const key = pageHistoryKey();
-    try {
-      const photo = await compressPhoto(file, true);
-      if (key !== pageHistoryKey()) return notify("已换页，请在目标页重新选择照片");
-      closeMobilePanel();
-      journalStickers.addSticker("photo", undefined, undefined, photo);
-    } catch { notify("无法读取照片，请换一张试试"); }
-  };
+  journalNotebooks.bind();
   $("#cutoutTools").onclick = (event) => {
     const op = event.target.closest("button")?.dataset.op;
     const item = currentEntry().stickers.find((sticker) => sticker.id === selectedStickerId);
@@ -222,6 +171,7 @@ function toggleFocusMode(force) {
   const shouldFocus = typeof force === "boolean" ? force : !elements.body.classList.contains("is-focus-mode");
   elements.body.classList.toggle("is-focus-mode", shouldFocus);
   elements.focusModeButton?.classList.toggle("is-active", shouldFocus);
+  elements.focusModeButton?.setAttribute("aria-pressed", String(shouldFocus));
   elements.focusModeButton?.setAttribute("aria-label", shouldFocus ? "退出专注书写" : "进入专注书写");
   elements.focusModeButton?.setAttribute("title", shouldFocus ? "退出专注书写" : "专注书写");
   if (shouldFocus) closeMobilePanel();
@@ -260,7 +210,7 @@ function setMobilePage(page) {
     button.classList.toggle("is-active", button.dataset.mobilePageTarget === page);
     button.setAttribute("aria-pressed", String(button.dataset.mobilePageTarget === page));
   });
-  journalInk.setInkOptionsExpanded(false);
+  markTools.setOptionsOpen(false);
   if (elements.stickerLayer) journalStickers.renderStickers();
 }
 
@@ -364,6 +314,7 @@ function bindWorkspaceShell() {
   const scrim = $("#sidebarScrim");
   const compact = window.matchMedia("(max-width: 1100px)");
   const sidebar = $("#notebookSidebar");
+  sidebar.querySelector(".date-browser").open = window.matchMedia("(min-width: 1101px) and (min-height: 810px)").matches;
   const setSidebarOpen = (open) => {
     const wasInside = sidebar.contains(document.activeElement);
     elements.body.classList.toggle("is-sidebar-open", compact.matches && open);
@@ -375,6 +326,11 @@ function bindWorkspaceShell() {
     else if (!open && wasInside) toggle.focus({ preventScroll: true });
   };
   toggle.addEventListener("click", () => {
+    if (elements.body.classList.contains("is-focus-mode")) {
+      toggleFocusMode(false);
+      setSidebarOpen(true);
+      return;
+    }
     const open = compact.matches
       ? elements.body.classList.contains("is-sidebar-open")
       : !elements.body.classList.contains("is-sidebar-collapsed");
@@ -383,6 +339,22 @@ function bindWorkspaceShell() {
   scrim.addEventListener("click", () => { setSidebarOpen(false); toggle.focus(); });
   compact.addEventListener("change", () => setSidebarOpen(!compact.matches));
   $("#closeBookButton").addEventListener("click", closeNotebook);
+  const shade = $("#privacyShade");
+  const coverJournal = () => {
+    if (elements.body.classList.contains("is-sidebar-open")) setSidebarOpen(false);
+    if (!shade.open) shade.showModal();
+  };
+  for (const trigger of [elements.privacyButton, $("#shadeMobile")]) {
+    trigger.addEventListener("click", coverJournal);
+  }
+  // A stray tap or Escape must not expose a page. The return button is
+  // keyboard accessible, and the browser restores focus on dismissal.
+  shade.addEventListener("cancel", event => event.preventDefault());
+  $("#sidebarFocusButton").addEventListener("click", () => {
+    setSidebarOpen(false);
+    toggleFocusMode(true);
+    elements.focusModeButton.focus({ preventScroll: true });
+  });
   $("#sidebarCloseBookButton").addEventListener("click", () => {
     if (compact.matches) setSidebarOpen(false);
     closeNotebook();
@@ -403,7 +375,7 @@ function bindWorkspaceShell() {
   document.addEventListener("pointerdown", (event) => {
     if (!event.target.closest(".save-details")) $("#saveDetails").open = false;
     if (!event.target.closest(".page-meta")) details.forEach((detail) => { detail.open = false; });
-    if (!event.target.closest(".pen-options, #inkOptionsToggle")) journalInk.setInkOptionsExpanded(false);
+    if (!event.target.closest(".pen-options, #inkOptionsToggle")) markTools.setOptionsOpen(false);
     if (!event.target.closest(".editor-more")) $(".editor-more").open = false;
   });
   document.addEventListener("keydown", (event) => {
@@ -428,12 +400,12 @@ function bindWorkspaceShell() {
       disclosure.querySelector("summary")?.focus({ preventScroll: true });
       return;
     }
-    if (elements.journalSpread.classList.contains("is-ink-options-open")) {
-      journalInk.setInkOptionsExpanded(false);
+    if (!elements.penOptions.hidden) {
+      markTools.setOptionsOpen(false);
       return elements.inkOptionsToggle.focus({ preventScroll: true });
     }
-    if (elements.body.classList.contains("is-ink-focus")) return journalInk.setInkFocus(false);
-    if (elements.body.classList.contains("is-focus-mode")) toggleFocusMode(false);
+    if (elements.body.classList.contains("is-focus-mode")) return toggleFocusMode(false);
+    if (activeTool !== "type") setTool("type");
   });
   setSidebarOpen(!compact.matches);
   elements.rightDock.inert = !elements.rightDock.classList.contains("is-open");
@@ -476,13 +448,18 @@ function bindShortcuts() {
         event.isComposing || event.keyCode === 229 || event.target.closest?.("dialog")) return;
     const target = event.target;
     const isEditing = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target?.isContentEditable;
+    if (event.altKey && event.shiftKey && event.code === "KeyH" && !event.repeat) {
+      event.preventDefault();
+      elements.privacyButton.click();
+      return;
+    }
     const panelOpen = elements.rightDock.classList.contains("is-open") || elements.body.classList.contains("is-sidebar-open");
     if (panelOpen) {
       // WebKit may interpret a plain Backspace outside a text field as Back.
       if (event.key === "Backspace" && !isEditing && !event.metaKey && !event.ctrlKey && !event.altKey) event.preventDefault();
       return;
     }
-    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+    if (!event.isComposing && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
       event.preventDefault();
       openMobilePanel("review");
       elements.searchInput.focus({ preventScroll: true });
@@ -492,7 +469,7 @@ function bindShortcuts() {
       toggleFocusMode();
     }
     // Date shortcuts only act outside text fields: there, arrows and Option+arrows move the caret.
-    const isFormControl = isEditing || target instanceof HTMLSelectElement || target?.closest?.("[role=radiogroup]");
+    const isFormControl = isEditing || target?.closest?.(".document-chrome, .document-footer") || target instanceof HTMLSelectElement || target?.closest?.("[role=radiogroup]");
     if (!isFormControl && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
       if ((event.key === "Delete" || event.key === "Backspace") && selectedStickerId &&
           !target.closest?.(".sidebar, .document-chrome, .document-footer, details[open]")) {
@@ -529,17 +506,10 @@ function bindPanelControls() {
   elements.mobilePageButtons.forEach((button) => {
     button.addEventListener("click", () => setMobilePage(button.dataset.mobilePageTarget));
   });
-  elements.inkOptionsToggle?.addEventListener("click", () => {
-    journalInk.setInkOptionsExpanded(!elements.journalSpread.classList.contains("is-ink-options-open"));
-  });
-  elements.inkFocusButton?.addEventListener("click", () => {
-    journalInk.setInkFocus(!elements.body.classList.contains("is-ink-focus"));
-  });
-
   document.addEventListener("click", (event) => {
     const path = event.composedPath();
     // Buttons in a modal act on that dialog, including when they return to the drawer.
-    if (event.target.closest("dialog")) return;
+    if (event.target.closest("dialog, a[download]")) return;
     const clickedDock = path.includes(elements.rightDock);
     const clickedTool = Boolean(event.target.closest("[data-open-mobile-panel]"));
     const clickedViewNav = Boolean(event.target.closest("[data-view-target]"));

@@ -1,15 +1,28 @@
 # Navigation and Saving
 
-## Interface Responsibilities
+## Interface responsibilities
 
-- Sidebar: current notebook, all records, collapsible date browser, settings.
-- Header: selected date and daily / weekly / monthly record scope.
-- Editing toolbar: active input side, formatting, materials and page layout.
-- Footer: date and page-group position, continuation, bookmark and saving.
+The sidebar holds the notebook switcher, records, calendar and settings.
+The top row handles dates, scope and search. The editing row contains writing,
+photo, material and layout tools. The footer reserves its own space below the
+paper for navigation, continuations, tasks, bookmarks and save status. The
+left/right switch appears when only one sheet is visible.
 
-The footer is reserved layout space, not a floating overlay on the paper. Below
-720px it uses separate navigation and saving rows. The storage detail disclosure
-opens upward and closes on Escape or an outside pointer action.
+`marks.js` handles input on both pages. The undo buttons stay outside the
+scrolling pen tray. Smoothing belongs to the individual stroke, so adjusting
+the slider leaves earlier handwriting unchanged. `ink.js` replays older
+bitmap and vector canvases.
+
+## Startup and screen cover
+
+The shell stays inert until the journal finishes binding its controls. A failed
+script load shows a retry dialog. The release bundle and its worker use a
+separate cache from the source build. Updates apply on the next navigation
+so a worker activation never forces a reload while the user is writing.
+
+Alt+Shift+H and the 暂时遮住 controls open a modal over the current notebook.
+Only 继续书写 dismisses it. This hides the page visually without authenticating
+the reader or encrypting any data.
 
 ## Save Contract
 
@@ -100,8 +113,11 @@ Each page group keeps `versions`:
 - `manual`: saved from the save details or the Plus panel; the last 12 are kept.
 - `restore`: the content just before a restore, so a restore can be undone.
 
-Versions hold text, layout, tasks, metrics and handwriting strokes; photos and
-stickers are left as they are. The list is in the save details under 本页历史.
+A version captures the current spread, including paper, text, lists, photos,
+stickers and handwriting. Restoring keeps the current bookmark, unsubmitted
+drafts and version list. Fields absent in an older version stay unchanged.
+Manual and pre-restore snapshots share a limit of 12. Open 本页历史 in the
+save details to review them.
 
 ## Cover
 

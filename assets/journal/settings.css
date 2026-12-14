@@ -1,0 +1,111 @@
+/* Settings keep the paper and type of the journal. One row per task. */
+#settingsBooks {
+  display: grid;
+  width: 100%;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 12px;
+  border: 1px solid var(--shell-line);
+  border-radius: 10px;
+  background: #f0f4ee;
+  color: #315846;
+  text-align: left;
+  font: 500 14px/1.5 var(--font-ui);
+}
+#settingsBooks > svg:first-child { width: 26px; height: 26px; margin-right: 4px; }
+#settingsBooks > svg:last-child { width: 15px; height: 15px; }
+#settingsBooks small { display: block; color: #536458; font-size: 12px; }
+#settingsBookName {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 600 17px/1.5 var(--font-page, serif);
+}
+.settings-group > summary > svg { flex: none; width: 18px; height: 18px; color: #53725f; }
+.settings-group > summary > span { white-space: nowrap; }
+.settings-group > summary > small { min-width: 0; }
+.settings-action {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 44px;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 9px 10px;
+  border: 1px solid var(--shell-line);
+  border-radius: 8px;
+  background: #fffefa;
+  color: #304d3d;
+  font: 500 14px/1.5 var(--font-ui);
+  text-decoration: none;
+  text-align: center;
+  cursor: pointer;
+}
+.settings-action:first-child { margin-top: 0; }
+.settings-action svg { flex: none; width: 17px; height: 17px; }
+.settings-action:disabled { opacity: .6; cursor: default; }
+.settings-primary { color: #fff; background: #315846; border-color: #315846; }
+.settings-delete { color: #933f35; margin-top: 20px; }
+.settings-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 8px; margin-top: 8px; }
+.settings-pair .settings-action { margin: 0; }
+.settings-note { margin: 8px 0 0; font: 13px/1.65 var(--font-ui); color: #58675e; }
+.settings-note + .settings-action { margin-top: 18px; }
+#workflowNote { margin: 18px 0; }
+.settings-file { position: relative; overflow: hidden; }
+.settings-file input[type="file"] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+.settings-file:focus-within, #bookDialog :focus-visible { outline: 2px solid #315846; outline-offset: 2px; }
+
+/* Shelf rows match the book numbers used in export filenames. */
+#bookDialog { padding: 0 20px 20px; overscroll-behavior: contain; }
+#bookDialog .shelf-header, #bookDialog .shelf-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+#bookDialog .shelf-header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0;
+  padding: 12px 0 4px;
+  background: #fbf8ef;
+}
+#bookDialog .shelf-header button, #renameBook { padding: 0 4px; color: #315846; background: transparent; }
+#shelfScope { color: #58675e; margin: 0 0 12px; }
+#bookChoices { display: grid; gap: 6px; }
+#bookChoices button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  min-height: 50px;
+  text-align: left;
+  scroll-margin-top: 66px;
+}
+#bookChoices button:disabled { opacity: 1; cursor: default; }
+#bookChoices button span { flex: 1; min-width: 0; }
+#bookChoices button small { flex: none; font: 500 13px/1.5 var(--font-ui); }
+#bookDialog #createBook { display: grid; margin: 18px 0 0; padding-top: 14px; border-top: 1px solid #ddd6c6; }
+#bookNameLabel { font: 500 14px/1.5 var(--font-ui); }
+#bookDialog #newBookName { min-height: 44px; font-size: 16px; border-radius: 8px; }
+#bookDialog #saveBookName { flex: none; color: #fff; background: #315846; }
+#bookDialog #bookHint { margin: 0; font-size: 13px; }
+#bookDialog #bookHint:empty { display: none; }
+#bookDialog #createBook:has([aria-invalid="true"]) #bookHint { color: #933f35; }
+@media (hover:hover) {
+  #settingsBooks:hover, .settings-action:not(.settings-primary, :disabled):hover,
+  #bookChoices button:not(:disabled):hover { background: #e7efe7; }
+  .settings-primary:hover, #bookDialog #saveBookName:hover { background: #243f33; }
+}

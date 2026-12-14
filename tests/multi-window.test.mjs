@@ -245,3 +245,48 @@ test("a stale tab waits for remote handwriting before merging and saving", async
   assert.deepEqual(entries["2026-10-16"].marks.right, [{p:[[1,2]]}]);
   assert.equal(entries["2026-10-15"].text, "本地追加");
 });
+
+test("a storage event with a matching timestamp still adopts a different journal", async () => {
+  const store = new Map();
+  write(windowOn(store), "2026-11-09", "原稿");
+  const tab = windowOn(store);
+  store.set(STORAGE_KEY, store.get(STORAGE_KEY).replaceAll("原稿","新文本"));
+  await tab.run("handleExternalStorageChange({key:STORAGE_KEY,newValue:localStorage.getItem(STORAGE_KEY)})");
+  assert.equal(tab.run("currentEntry().text"), "新文本");
+});
+
+test("editing elsewhere cannot resurrect something removed from recently deleted", () => {
+  const store = new Map();
+  const owner = windowOn(store);
+  owner.run('state.trash = [{id:"original",date:"2026-09-07",deletedAt:new Date().toISOString()}];');
+  write(owner, "2026-10-16", "当天");
+  const stale = windowOn(store);
+  owner.run('state.trash = []; flushState();');
+  stale.run('state.trash.push({id:"new",date:"2026-09-08",deletedAt:new Date().toISOString()});');
+  write(stale, "2026-10-17", "新日记");
+  assert.deepEqual(JSON.parse(store.get(STORAGE_KEY)).trash.map(item => item.id), ["new"]);
+});
+
+test("a stale window keeps independent appearance choices without resetting a newer binding", () => {
+  const store = new Map();
+  const day = "2026-10-16";
+  write(windowOn(store), day, "正文");
+  const one = windowOn(store), two = windowOn(store);
+  one.run('state.binding = {kind:"rings",finish:"silver"}; flushState()');
+  two.run('state.paperTone = "ivory"; persistState(); flushState()');
+  const saved = JSON.parse(store.get(STORAGE_KEY));
+  assert.equal(saved.binding.kind, "rings");
+  assert.equal(saved.paperTone, "ivory");
+});
+
+test("a whole-book replacement elsewhere cannot resurrect the untouched date in a stale tab", () => {
+  const store = new Map();
+  const day = "2026-10-16";
+  write(windowOn(store), day, "换册前的正文");
+  const one = windowOn(store), two = windowOn(store);
+  one.run('state = normalizeState({version:1,entries:{"2026-09-24":{text:"导入稿"}}}); flushState();');
+  two.run('state.paperTone = "ivory"; flushState();');
+  const saved = JSON.parse(store.get(STORAGE_KEY));
+  assert.equal(saved.entries["2026-09-24"].text, "导入稿");
+  assert.equal(saved.entries[day]?.text ?? "", "");
+});

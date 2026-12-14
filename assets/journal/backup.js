@@ -98,11 +98,13 @@ function renderAbout() {
 }
 
 function renderBackupStatus() {
-  if (!elements.lastBackupTime) return;
   const date = new Date(state.lastExportedAt || "");
-  elements.lastBackupTime.textContent = Number.isNaN(date.getTime())
-    ? "还没有导出过"
-    : date.toLocaleDateString("zh-CN", { year: "numeric", month: "long", day: "numeric" });
+  const valid = Number.isFinite(date.getTime());
+  if (elements.lastBackupTime) elements.lastBackupTime.textContent = valid
+    ? date.toLocaleDateString("zh-CN", { year: "numeric", month: "long", day: "numeric" })
+    : "还没有导出过";
+  const summary = $("#backupSummary");
+  if (summary) summary.textContent = valid ? `上次 ${date.toLocaleDateString("zh-CN")}` : "尚未备份";
 }
 
 // A gentle once-per-session nudge, only when there is enough written to be worth protecting.
@@ -334,6 +336,9 @@ function validateBackup(data, singleDay) {
       }
     }
     normalizeEntry(entry, key);
+    // Spread IDs join drafts, history and edits from different windows.
+    const ids = entry.pageGroups.map(page => page.id);
+    check(new Set(ids).size === ids.length);
   }
 }
 
@@ -358,9 +363,14 @@ async function restoreBackup(data) {
   syncEntryFromForm();
   if (hasPendingChanges && !flushState()) return notify("本册还没保存好，请保存成功后再导入");
   const original = state;
-  const revision = knownStoredRevision;
-  if (singleDay && original.entries[data.date] && hasMeaningfulContent(original.entries[data.date], data.date)) {
-    return notify("这天已有记录，请新建一本手帐再导入日页");
+  const baseline = lastStoredJournal;
+  if (!isStoredSnapshot(baseline)) return notify("本机手帐已变更或无法读取，请核对当前记录后再导入");
+  if (singleDay) {
+    if (missingBookMedia) return notify("本册的图片或手写尚未读全，请刷新重试，或新建手帐再导入日页");
+    const existing = original.entries[data.date];
+    if (existing && pageGroupsForRead(existing, data.date).some(page => page.versions.length || hasUserContent(page, data.date))) {
+      return notify("这天已有记录或历史版本，请新建一本手帐再导入日页");
+    }
   }
   const message = singleDay ? `把 ${data.date} 的手帐页导入${backupLabel(backupBook())}？不导入健康数据，其他日期不变。` :
     backupConfirmation(data);
@@ -375,35 +385,31 @@ async function restoreBackup(data) {
   // Stage media first. Keep the original book visible and its stored references
   // intact until the IndexedDB transaction completes and the text fits on disk.
   const oldSelection = selectedStickerId;
-  const originalMissingMedia = missingBookMedia;
   try {
     const { pending } = serializeStateForStorage(candidate);
-    if (pending.size) {
-      await mediaTransaction("readwrite", store => pending.forEach((value, id) => store.put(value, id)));
-      pending.forEach((_, id) => persistedMediaIds.add(id));
-    }
-    if (state !== original || hasPendingChanges || knownStoredRevision !== revision || readStoredRevision() !== revision) {
+    if (pending.size) await storeMediaBatch(pending);
+    if (state !== original || hasPendingChanges || lastStoredJournal !== baseline || !isStoredSnapshot(baseline)) {
+      scheduleMediaCleanup();
       return notify("导入期间手帐有新的改动，已暂停导入。请核对后重试");
     }
     state = candidate;
-    if (!singleDay) missingBookMedia = false;
     selectedStickerId = null;
     renderRestoredBook();
-    if (!flushState()) throw new Error("Restore write failed");
+    commitJournalWrite(prepareJournalWrite());
   } catch {
     if (state === candidate) {
       state = original;
-      missingBookMedia = originalMissingMedia;
       selectedStickerId = oldSelection;
-      hasPendingChanges = false;
       renderRestoredBook();
       setSaveState(original.lastSavedAt ? "saved" : "ready");
     }
+    scheduleMediaCleanup();
     return notify("未能导入，原手帐已保留。请检查文件和本机存储空间");
   }
+  showSavedState(true);
   if (!singleDay) {
     markHistory.length = markFuture.length = 0;
-    journalInk.clearRedo();
+
     autoVersionTimes.clear();
   }
   syncUnlockedPacks();

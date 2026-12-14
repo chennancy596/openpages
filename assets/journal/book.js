@@ -469,7 +469,7 @@ function turnDurationNow() {
 }
 
 function settlePageTurn() {
-  finishWriting();
+  endMark();
   if (!pageTurnInProgress) return false;
   clearTimeout(pageTurnSwapTimer);
   const commit = pendingTurnCommit;
@@ -792,7 +792,8 @@ function shiftDate(days) {
 // A segmented control's selection is a pill that slides to the chosen segment (as on Apple's),
 // rather than one segment lighting up as another goes dark.
 function bindSegmentPills() {
-  const hosts = [".calendar-scale-nav", ".mobile-page-switcher", ".sticker-category-tabs", "#toolDock .tool-dock__tools"];
+  const host = document.getElementById("stickerCategoryTabs");
+  if (!host) return;
   const place = (host) => {
     const pill = host.querySelector(":scope > .seg-pill");
     const active = host.querySelector(':scope > button[aria-pressed="true"], :scope > button.is-active');
@@ -805,23 +806,16 @@ function bindSegmentPills() {
     pill.style.height = `${active.offsetHeight}px`;
     pill.style.transform = `translate(${active.offsetLeft}px, ${active.offsetTop}px)`;
   };
-  const attach = (host) => {
-    if (!host || host.dataset.pill) return;
-    host.dataset.pill = "on";
-    host.classList.add("seg-host");
-    const pill = document.createElement("span");
-    pill.className = "seg-pill";
-    pill.setAttribute("aria-hidden", "true");
-    host.prepend(pill);
-    new MutationObserver(() => requestAnimationFrame(() => place(host))).observe(host, { subtree: true, attributes: true, attributeFilter: ["aria-pressed", "class", "hidden"] });
-    if (typeof ResizeObserver === "function") new ResizeObserver(() => place(host)).observe(host);
-    // The first placement is instant; later moves slide.
-    place(host);
-    requestAnimationFrame(() => host.classList.add("is-pill-ready"));
-  };
-  const scan = () => hosts.forEach((selector) => document.querySelectorAll(selector).forEach(attach));
-  scan();
-  new MutationObserver(scan).observe(document.body, { childList: true, subtree: true });
+  const pill = document.createElement("span");
+  pill.className = "seg-pill";
+  pill.setAttribute("aria-hidden", "true");
+  host.classList.add("seg-host");
+  host.prepend(pill);
+  const schedule = () => journalJobs.frame("sticker-category", () => place(host));
+  host.addEventListener("click", schedule);
+  if (typeof ResizeObserver === "function") new ResizeObserver(schedule).observe(host);
+  place(host);
+  requestAnimationFrame(() => host.classList.add("is-pill-ready"));
 }
 
 // The closed cover catches the light where the pointer is, as leather or cloth does under a lamp.
@@ -947,13 +941,13 @@ function settleSpread() {
   window.setTimeout(() => spread.classList.remove("is-arriving"), 560);
 }
 
-// The rules are printed from the top of the page every --line; whatever stands above the editor
+// The rules are printed from the top of the page every --writing-step; whatever stands above the editor
 // (title, tags, the day's prompt), its first line of writing is moved down onto the next rule.
 function snapEditorToRules() {
   const editor = elements.journalEditor || document.getElementById("journalEditor");
   const page = editor?.closest(".paper-page");
   if (!editor || !page || !editor.getClientRects().length) return;
-  const line = parseFloat(getComputedStyle(elements.journalSpread).getPropertyValue("--line")) || 28;
+  const line = parseFloat(getComputedStyle(elements.journalSpread).getPropertyValue("--writing-step")) || 28;
   // An older rule holds the editor's margin at 0 with !important, so the nudge is set the same way.
   editor.style.setProperty("margin-top", "0px", "important");
   const offset = (editor.getBoundingClientRect().top - page.getBoundingClientRect().top + page.scrollTop) % line;

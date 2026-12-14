@@ -1,3 +1,15 @@
+// A week can start in December even when the selected day is in January.
+function weekHeading(startKey) {
+  const start = parseDate(startKey);
+  const end = new Date(start);
+  end.setDate(end.getDate() + 6);
+  const year = start.getFullYear();
+  if (year !== end.getFullYear()) {
+    return `${year}年${shortDateLabel(startKey)}–${end.getFullYear()}年${shortDateLabel(toDateKey(end))}`;
+  }
+  return (year === parseDate(todayKey()).getFullYear() ? "" : year + "年") + weekRangeText(startKey);
+}
+
 // The top bar names the date in the app's own format; the native date field differs by
 // browser and system language (e.g. 16/10/2026), so it stays underneath as the picker.
 function renderTopDate() {
@@ -9,7 +21,7 @@ function renderTopDate() {
   let text = `${year}${date.getMonth() + 1}月${date.getDate()}日 ${WEEKDAY_NAMES[date.getDay()].replace("星期", "周")}`;
   if (scope === "month") text = `${date.getFullYear()}年${date.getMonth() + 1}月`;
   const weekStart = scope === "week" ? calendarStorageKey("week", key) : null;
-  if (weekStart) text = `${year}${weekRangeText(weekStart)}`;
+  if (weekStart) text = weekHeading(weekStart);
   elements.topDateText.textContent = text;
   // The full date remains available in the native picker and on the paper.
   const month = date.getMonth() + 1;
@@ -21,7 +33,6 @@ function renderTopDate() {
   if (elements.todayButton) {
     const onToday = calendarStorageKey(scope, key) === calendarStorageKey(scope, todayKey());
     elements.todayButton.hidden = onToday;
-    if (elements.footerTodayButton) elements.footerTodayButton.hidden = onToday;
   }
 }
 
@@ -63,6 +74,10 @@ function setView(view) {
 function loadEntryIntoForm() {
   const entry = currentEntry();
   restoreEntryDrafts(entry);
+  // A deletion or restore may switch from a plan to its anchor day's diary.
+  // Retain a specific day only if it still belongs to the displayed spread.
+  const scope = pageScopeForMode(entry.mode);
+  if (calendarStorageKey(scope) !== state.selectedDate) state.calendarFocusDate = state.selectedDate;
   const focusedDate = calendarFocusKey();
   elements.datePicker.value = focusedDate;
   elements.topDatePicker.value = focusedDate;
@@ -96,7 +111,6 @@ function loadEntryIntoForm() {
   renderLinkedPlans();
   renderOnThisDay();
   journalLayouts.renderCustomTemplates();
-  journalStickers.renderStickers();
   scheduleStats();
   reviewPanel.renderSearch();
   journalHealth.renderPlusPanel();
@@ -121,6 +135,7 @@ function pageRangeLabel(position) {
 }
 
 function stepPageGroup(step) {
+  settlePageTurn();
   const entry = currentEntry();
   const index = entry.activePageGroup || 0;
   const scoped = scopedGroupIndexes(entry, pageScopeForMode(entry.pageGroups[index]?.mode || entry.mode));
@@ -160,6 +175,7 @@ function renderPageGroupNavigation() {
     const label = LAYOUT_LABELS[mode] || MODE_COPY[mode]?.editorLabel || "自由内页";
     elements.spreadPosition.textContent = `${pageRangeLabel(position)} / ${total * 2} 页`;
     elements.spreadPosition.title = label;
+    elements.spreadPosition.dataset.compact = `${position + 1}/${total}`;
   }
 
   if (elements.leftPageNumber) elements.leftPageNumber.textContent = String(leftPage).padStart(3, "0");
@@ -182,12 +198,13 @@ function renderPageGroupNavigation() {
 }
 
 function togglePageBookmark() {
-  currentEntry().bookmarked = !currentEntry().bookmarked;
+  const entry = currentEntry();
+  entry.bookmarked = !entry.bookmarked;
   persistState();
   renderPageGroupNavigation();
   reviewPanel.renderSearch();
   scheduleStats();
-  notify(currentEntry().bookmarked ? "已夹入书签" : "已移除书签");
+  notify(entry.bookmarked ? "已夹入书签" : "已移除书签");
 }
 
 function linkedPlansForDate(key) {
@@ -222,23 +239,44 @@ function renderLinkedPlans() {
   });
 }
 
-// Day One style "On this day": earlier years' day pages for the same date, only when they have content.
+// A Monday or a first-of-month key can hold plans, day spreads or both.
+// Calendar dots, linked diary buttons and anniversary previews must agree.
+function writtenDayPage(key, preferAnniversary = false) {
+  const entry = state.entries[key];
+  if (!entry) return null;
+  const groups = pageGroupsForRead(entry, key);
+  let first = null;
+  for (const [index, group] of groups.entries()) {
+    if (pageScopeForMode(group.mode) !== "day" || !hasUserContent(group, key)) continue;
+    const result = { group, index };
+    if (!preferAnniversary || (group.mode === "fiveyear" && String(group.modules?.fiveyear?.line || "").trim())) return result;
+    first ??= result;
+  }
+  return first;
+}
+
+function dayExcerpt(group) {
+  const line = group.mode === "fiveyear" ? group.modules?.fiveyear?.line : "";
+  const text = String(line || "").trim() || group.text?.trim() || (group.html && plainTextFromHtml(group.html).trim()) || group.focus?.trim();
+  return text ? text.replace(/\s+/g, " ").slice(0, 80) : pageGroupExcerpt(group);
+}
+
+// 29 February has no matching day in a non-leap year.
+function anniversaryKey(date, yearsAgo) {
+  const then = new Date(date);
+  then.setFullYear(date.getFullYear() - yearsAgo);
+  return then.getMonth() === date.getMonth() ? toDateKey(then) : null;
+}
+
 function onThisDayPages(key) {
   const selected = parseDate(key);
   const pages = [];
-  for (let offset = 1; offset <= 10; offset += 1) {
-    const date = new Date(selected);
-    date.setFullYear(selected.getFullYear() - offset);
-    if (date.getDate() !== selected.getDate()) continue;
-    const pastKey = toDateKey(date);
-    const entry = state.entries[pastKey];
-    if (!entry) continue;
-    const index = pageGroupsForRead(entry, pastKey).findIndex((group) => pageScopeForMode(group.mode) === "day" && hasUserContent(group, pastKey));
-    if (index < 0) continue;
-    const group = entry.pageGroups[index];
-    const text = plainTextFromHtml(group.html || "").trim() || group.text?.trim() || group.focus?.trim() || "";
-    const excerpt = text.replace(/\s+/g, " ").slice(0, 80) || (group.photos?.length ? `${group.photos.length} 张照片` : group.strokes?.length ? "手写记录" : "");
-    pages.push({ key: pastKey, index, years: offset, title: group.title || "", excerpt });
+  for (let years = 1; years <= 10; years++) {
+    const pastKey = anniversaryKey(selected, years);
+    const record = pastKey && writtenDayPage(pastKey, true);
+    if (!record) continue;
+    const { group, index } = record;
+    pages.push({ key: pastKey, index, years, title: group.title || "", excerpt: dayExcerpt(group) });
   }
   return pages;
 }
@@ -272,7 +310,10 @@ function renderDayPageShelf() {
   if (elements.recordPageCategory) {
     elements.recordPageCategory.textContent = `追加到 ${date.getMonth() + 1}月${date.getDate()}日`;
   }
-  if (!entry) {
+  const dayPages = entry ? pageGroupsForRead(entry, key)
+    .map((group, index) => ({ group, index }))
+    .filter(({ group }) => pageScopeForMode(group.mode) === "day") : [];
+  if (!dayPages.length) {
     elements.dayPageShelfMeta.textContent = `${date.getMonth() + 1}月${date.getDate()}日 · 还没有内页`;
     const empty = document.createElement("span");
     empty.className = "day-page-shelf__empty";
@@ -281,19 +322,17 @@ function renderDayPageShelf() {
     return;
   }
 
-  normalizeEntry(entry, key);
-  const dayPages = entry.pageGroups
-    .map((group, index) => ({ group, index }))
-    .filter(({ group }) => pageScopeForMode(group.mode) === "day");
   elements.dayPageShelfMeta.textContent = `${date.getMonth() + 1}月${date.getDate()}日 · 共 ${dayPages.length * 2} 页`;
   dayPages.forEach(({ group, index }, shelfIndex) => {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "day-page-shelf__item";
-    button.classList.toggle("is-active", key === state.selectedDate && index === (entry.activePageGroup || 0));
+    const active = key === state.selectedDate && index === entry.activePageGroup;
+    button.classList.toggle("is-active", active);
+    if (active) button.setAttribute("aria-current", "page");
     const label = LAYOUT_LABELS[group.mode] || MODE_COPY[group.mode]?.editorLabel || "自由内页";
     button.innerHTML = `<span>${pageRangeLabel(shelfIndex)}</span><strong>${escapeHtml(label)}</strong>`;
-    button.setAttribute("aria-label", `打开${shortDateLabel(key)}的${label}`);
+    button.setAttribute("aria-label", `打开${shortDateLabel(key)}的${label}，第 ${pageRangeLabel(shelfIndex)} 页`);
     button.addEventListener("click", () => openPageGroupForDate(key, index));
     elements.dayPageShelfList.append(button);
   });
@@ -312,70 +351,72 @@ function renderStamp() {
   };
   elements.dailyStampIcon.textContent = entry.stamp || stampMap[entry.mood] || "印";
   elements.dailyStampButton.classList.toggle("is-stamped", Boolean(entry.stamp));
+  elements.dailyStampButton.classList.toggle("has-mood", Boolean(stampMap[entry.mood]));
+  elements.dailyStampButton.setAttribute("aria-label", entry.stamp ? `已盖「${entry.stamp}」，点按更换印章` : "盖今日印章");
 }
 
 function applyDailyStamp() {
   const entry = currentEntry();
-  const options = ["晴", "静", "书", "行", "休", "灵", "毕"];
+  const options = ["晴", "静", "书", "行", "休", "灵", "毕", ""];
   const current = options.indexOf(entry.stamp);
   entry.stamp = options[(current + 1) % options.length];
   renderStamp();
   scheduleStats();
-  notify(`已盖今日印章：${entry.stamp}`);
+  const key = pageHistoryKey();
+  const stamp = entry.stamp;
+  notify(stamp ? `已盖「${stamp}」` : "已移除印章", stamp ? {
+    label: "移除",
+    run() {
+      if (key !== pageHistoryKey() || currentEntry() !== entry || entry.stamp !== stamp) return notify("印章已变化，请在原页操作");
+      entry.stamp = "";
+      renderStamp();
+      scheduleStats();
+      persistState();
+    },
+  } : null);
   persistState();
 }
 
 function migrateOpenTasks() {
+  settlePageTurn();
   const entry = currentEntry();
-  const openTasks = entry.tasks.filter(isPendingTask);
-  if (!openTasks.length) {
-    elements.workflowNote.textContent = "今天没有未完成任务。";
-    notify("今天没有需要迁移的任务");
-    return;
-  }
+  const textOf = task => String(task.text || "").trim();
+  const openTasks = entry.tasks.filter(isPendingTask).map(textOf).filter(Boolean);
+  if (!openTasks.length) return notify("这页没有未完成的待办");
   const next = parseDate(state.selectedDate);
   next.setDate(next.getDate() + 1);
   const nextKey = toDateKey(next);
-  // The active spread tomorrow may be a plan. Add tasks to its diary
-  // without changing the page the writer has selected for that date.
+  const when = state.selectedDate === todayKey() ? "明天" : shortDateLabel(nextKey);
+  // Keep the reader's last page and all plans. Only a daily layout shows tasks.
   const { entry: tomorrow, index } = ensureCalendarPage(nextKey, "day", { dailyOnly: true });
   const target = tomorrow.pageGroups[index];
   const known = new Set(tomorrow.pageGroups.filter(group => group.mode === "daily")
-    .flatMap(group => group.tasks.filter(isUserTask).map(task => task.text)));
+    .flatMap(group => group.tasks.filter(isUserTask).map(textOf)));
   const added = [];
-  for (const task of openTasks) {
-    if (known.has(task.text)) continue;
-    known.add(task.text);
-    added.push({ id: crypto.randomUUID(), text: task.text, done: false, migratedFrom: state.selectedDate });
+  for (const text of openTasks) {
+    if (known.has(text)) continue;
+    known.add(text);
+    added.push({ id: crypto.randomUUID(), text, done: false, migratedFrom: state.selectedDate });
   }
-  if (!added.length) {
-    elements.workflowNote.textContent = "明天的日页里已经有这些任务了。";
-    return notify("任务已在明天的日页里");
-  }
+  if (!added.length) return notify(`${when}的日页里已有这些待办`);
   target.tasks.push(...added);
   if (index === tomorrow.activePageGroup) tomorrow.tasks = clonePageValue(target.tasks);
+  // This is a change to the destination only. Leave the original diary,
+  // its version history and its notes untouched.
   dirtyEntryKeys.add(nextKey);
-  entry.fragments.unshift({
-    id: crypto.randomUUID(),
-    text: `${added.length} 个未完成待办已复制到${shortDateLabel(nextKey)}`,
-    createdAt: new Date().toISOString(),
-  });
-  elements.workflowNote.textContent = `已把 ${added.length} 个待办复制到${shortDateLabel(nextKey)}。`;
-  renderFragments();
+  scheduleStateWrite();
   renderCalendar();
   const targetId = target.id;
-  notify(`已复制 ${added.length} 个待办到明天`, {
-    label: "查看明天",
+  notify(`已复制 ${added.length} 个待办到${when}`, {
+    label: `查看${when}`,
     run() {
-      // The destination can move while this action is visible.
       const groups = state.entries[nextKey]?.pageGroups;
       const position = groups?.findIndex(group => group.id === targetId) ?? -1;
-      if (position < 0) return notify("明天的日页已更改，请在回看中查找");
+      if (position < 0) return notify("目标日页已更改，请在回看中查找");
       const task = pendingTarget(groups[position], added[0].id);
       openReviewPage(nextKey, position, task);
     },
   });
-  persistState();
 }
 
 function calendarFocusKey() {
@@ -399,7 +440,7 @@ function createCalendarPage(key, mode, appearance = {}) {
   const date = parseDate(key);
   if (mode === "monthly") fresh.title = `${date.getFullYear()}年${date.getMonth() + 1}月 · 月计划`;
   if (mode === "weekly") fresh.title = defaultWeekTitle(key);
-  if (mode === "daily") fresh.title = defaultDayTitle(key);
+  if (pageScopeForMode(mode) === "day") fresh.title = defaultDayTitle(key);
   fresh.pageStyle = mode === "monthly" ? "grid" : mode === "weekly" ? "line" : appearance.pageStyle || state.pageStyle || "dot";
   fresh.pagePalette = appearance.pagePalette || "shiro";
   fresh.pageAccent = appearance.pageAccent || PAGE_PALETTES[fresh.pagePalette] || PAGE_PALETTES.shiro;
@@ -440,23 +481,31 @@ function openPageGroupForDate(key, index, options = {}) {
   const entry = state.entries[key];
   if (!entry) return;
   normalizeEntry(entry, key);
-  const target = Math.min(Math.max(index, 0), entry.pageGroups.length - 1);
-  state.calendarFocusDate = options.focusDate || key;
-  showCalendarSpread(key, entry, target);
+  if (!Number.isInteger(index) || !entry.pageGroups[index]) return;
+  if (activeTool !== "type") setTool("type");
+  showCalendarSpread(key, entry, index, options.focusDate || key);
   closeMobilePanel();
 }
 
 function navigateToCalendarPage(focusKey, scale = "day") {
   settlePageTurn();
   if (!focusKey) return;
+  // On an alternate layout the 日记 tab returns to the day's actual diary.
+  // In an existing diary keep the active continuation and its drafts.
+  const mode = currentEntry().mode;
+  const sameDate = focusKey === calendarFocusKey();
+  const dailyOnly = scale === "day" && sameDate && mode !== "daily";
+  if (activeTool !== "type") setTool("type");
+  if (sameDate && !dailyOnly && scale === pageScopeForMode(mode)) return;
   syncEntryFromForm();
-  state.calendarFocusDate = focusKey;
   const key = calendarStorageKey(scale, focusKey);
-  const { entry, index } = ensureCalendarPage(key, scale);
-  showCalendarSpread(key, entry, index);
+  const { entry, index } = ensureCalendarPage(key, scale, { dailyOnly });
+  showCalendarSpread(key, entry, index, focusKey);
 }
 
-function showCalendarSpread(key, entry, index) {
+function showCalendarSpread(key, entry, index, focusKey) {
+  if (key === state.selectedDate && index === entry.activePageGroup && focusKey === calendarFocusKey()) return;
+  state.calendarFocusDate = focusKey;
   if (key !== state.selectedDate) {
     entry.activePageGroup = index;
     applyPageGroup(entry, entry.pageGroups[index], key);
@@ -464,7 +513,7 @@ function showCalendarSpread(key, entry, index) {
   } else if (entry.activePageGroup !== index) {
     selectPageGroup(index);
   } else {
-    applyPageGroup(entry, entry.pageGroups[index], key);
+    // A different day in this same plan is only a change of focus.
     loadEntryIntoForm();
     persistState();
   }
@@ -512,8 +561,10 @@ function renderCalendar() {
     const button = document.createElement("button");
     button.type = "button";
     button.textContent = date.getDate();
+    button.setAttribute("aria-label", `打开${date.getFullYear()}年${defaultDayTitle(key)}的日页`);
+    if (key === focusKey) button.setAttribute("aria-current", "date");
     button.classList.toggle("is-current", key === focusKey);
-    button.classList.toggle("has-entry", Boolean(state.entries[key] && hasMeaningfulContent(state.entries[key], key)));
+    button.classList.toggle("has-entry", Boolean(writtenDayPage(key)));
     button.classList.toggle("is-muted", date.getMonth() !== month);
     button.addEventListener("click", () => {
       navigateToCalendarPage(key, "day");
@@ -524,15 +575,12 @@ function renderCalendar() {
 
 function renderWeek() {
   const entry = currentEntry();
+  elements.weekGrid.replaceChildren();
+  if (entry.mode !== "weekly") return;
   const start = startOfWeek(parseDate(state.selectedDate));
-  const end = new Date(start);
-  end.setDate(start.getDate() + 6);
   const focusKey = calendarFocusKey();
-  if (elements.weekRangeLabel) {
-    elements.weekRangeLabel.textContent = weekRangeText(toDateKey(start));
-  }
-  elements.weekGrid.innerHTML = "";
-
+  if (elements.weekRangeLabel) elements.weekRangeLabel.textContent = weekHeading(toDateKey(start));
+  const fields = [];
   WEEKDAYS.forEach((weekday, index) => {
     const date = new Date(start);
     date.setDate(start.getDate() + index);
@@ -543,20 +591,8 @@ function renderWeek() {
     // Planner convention: Saturday in blue, Sunday in red.
     if (date.getDay() === 6) card.classList.add("is-saturday");
     if (date.getDay() === 0) card.classList.add("is-sunday");
-    const dayEntry = state.entries[key];
-    let linkedPageCount = 0;
-    let linkedExcerpt = "";
-    let firstLinked = null;
-    if (dayEntry) {
-      const groups = pageGroupsForRead(dayEntry, key);
-      card.classList.toggle("has-entry", groups.some(group => hasUserContent(group, key)));
-      const linkedPages = groups
-        .map((group, pageIndex) => ({ group, pageIndex }))
-        .filter(({ group }) => pageScopeForMode(group.mode) === "day" && hasUserContent(group, key));
-      linkedPageCount = linkedPages.length;
-      firstLinked = linkedPages[0];
-      linkedExcerpt = firstLinked ? pageGroupExcerpt(firstLinked.group) : "";
-    }
+    const linkedPage = writtenDayPage(key);
+    card.classList.toggle("has-entry", Boolean(linkedPage));
 
     const title = document.createElement("button");
     title.type = "button";
@@ -575,38 +611,46 @@ function renderWeek() {
     textarea.setAttribute("aria-label", `${shortDateLabel(key)}的安排`);
     textarea.placeholder = "安排、约定或留白";
     textarea.value = entry.week[key] || "";
+    fields.push(textarea);
     textarea.addEventListener("input", () => {
-      entry.week[key] = textarea.value;
-      textarea.style.height = "auto";
-      textarea.style.height = `${textarea.scrollHeight}px`;
+      // An external save can swap the state object without replacing this
+      // grid. Resolve the live week when the event arrives.
+      const active = currentEntry();
+      if (!textarea.isConnected || active.mode !== "weekly") return;
+      if (textarea.value.trim()) active.week[key] = textarea.value;
+      else delete active.week[key];
+      journalLayouts.fitTextareaToText(textarea);
       persistState();
-      scheduleStats();
-      reviewPanel.renderSearch();
-    });
-    requestAnimationFrame(() => {
-      textarea.style.height = "auto";
-      textarea.style.height = `${textarea.scrollHeight}px`;
     });
 
     card.append(title, textarea);
-    if (linkedPageCount) {
+    if (linkedPage) {
+      const linkedExcerpt = pageGroupExcerpt(linkedPage.group);
       const linked = document.createElement("button");
       linked.type = "button";
       linked.className = "week-day__linked";
-      linked.innerHTML = "日记 ›";
+      linked.textContent = "日记 ›";
       linked.title = linkedExcerpt ? `当天记录：${linkedExcerpt}` : "打开当天内页";
       linked.setAttribute("aria-label", `打开${shortDateLabel(key)}的日记${linkedExcerpt ? `：${linkedExcerpt}` : ""}`);
-      linked.addEventListener("click", () => openPageGroupForDate(key, firstLinked.pageIndex));
+      linked.addEventListener("click", () => openPageGroupForDate(key, linkedPage.index));
       card.append(linked);
     }
     elements.weekGrid.append(card);
+  });
+  journalJobs.frame("week-fields", () => {
+    for (const field of fields) if (field.isConnected) journalLayouts.fitTextareaToText(field);
   });
 }
 
 function bindCalendarControls() {
   elements.openCoverButton?.addEventListener("click", openNotebook);
   $$("[data-view-target]").forEach((button) => {
-    button.addEventListener("click", () => setView(button.dataset.viewTarget));
+    button.addEventListener("click", () => {
+      const view = button.dataset.viewTarget;
+      if (view === "planner") return openCalendarScale("week");
+      if (view === "today") return openCalendarScale("day");
+      setView(view);
+    });
   });
 
   elements.datePicker.addEventListener("change", () => {
@@ -625,10 +669,9 @@ function bindCalendarControls() {
     if (elements.saveDetails.open) renderStorageInfo();
   });
   elements.todayButton?.addEventListener("click", goToToday);
-  elements.footerTodayButton?.addEventListener("click", goToToday);
   elements.topDatePicker.addEventListener("change", () => {
     if (!elements.topDatePicker.value) return;
-    navigateToCalendarPage(elements.topDatePicker.value, "day");
+    navigateToCalendarPage(elements.topDatePicker.value, pageScopeForMode(currentEntry().mode));
   });
   elements.calendarScaleButtons.forEach((button) => {
     button.addEventListener("click", () => openCalendarScale(button.dataset.calendarScale));

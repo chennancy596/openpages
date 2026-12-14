@@ -73,31 +73,28 @@ function hasModuleContent(entry) {
   return moduleTexts(entry.modules).length > 0;
 }
 
-function hasUserContent(entry, key = state.selectedDate) {
-  const hasCustomTasks = entry.tasks.some(isUserTask);
+function hasUserContent(entry, key = state.selectedDate, summaries = state.health?.summaries) {
   return Boolean(
     hasEntryDrafts(entry) ||
     (entry.text || "").trim() ||
-      (entry.html || "").replace(/<[^>]*>/g, "").trim() ||
-      (entry.focus || "").trim() ||
-      entry.mood ||
-      (pageScopeForMode(entry.mode) === "day" && entry.title?.trim() && !isDefaultDayTitle(entry.title) && entry.title !== MODE_TITLES[entry.mode]) ||
-      Object.values(entry.marks || {}).some((list) => list?.length) ||
-      Object.values(entry.habits || {}).some(Boolean) ||
-      (entry.metrics && (entry.metrics.energy !== 3 || entry.metrics.stress !== 2 || entry.metrics.sleep !== 7)) ||
-      entry.ink ||
-      entry.strokes.length ||
-      entry.tags.length ||
-      entry.fragments.length ||
-      entry.bullets.length ||
-      entry.photos.length ||
-      entry.stamp ||
-      entry.bookmarked ||
-      Object.values(entry.week || {}).some((text) => String(text || "").trim()) ||
-      Boolean(state.health?.summaries?.[key]) ||
-      entry.stickers.length ||
-      hasModuleContent(entry) ||
-      hasCustomTasks
+    (entry.html || "").replace(/<[^>]*>/g, "").trim() ||
+    (entry.focus || "").trim() ||
+    entry.mood ||
+    (pageScopeForMode(entry.mode) === "day" && entry.title?.trim() && !isDefaultDayTitle(entry.title) && entry.title !== MODE_TITLES[entry.mode]) ||
+    inkSide(entry) ||
+    Object.values(entry.habits || {}).some(Boolean) ||
+    (entry.metrics && (entry.metrics.energy !== 3 || entry.metrics.stress !== 2 || entry.metrics.sleep !== 7)) ||
+    entry.tags.length ||
+    entry.fragments.length ||
+    entry.bullets.length ||
+    entry.photos.length ||
+    entry.stamp ||
+    entry.bookmarked ||
+    Object.values(entry.week || {}).some((text) => String(text || "").trim()) ||
+    Boolean(summaries?.[key]) ||
+    entry.stickers.length ||
+    hasModuleContent(entry) ||
+    entry.tasks.some(isUserTask)
   );
 }
 
@@ -105,12 +102,12 @@ function hasMeaningfulContent(entry, key = state.selectedDate) {
   return pageGroupsForRead(entry, key).some((group) => hasUserContent(group, key));
 }
 
-function journalPageIndex() {
-  return Object.entries(state.entries)
-    .sort(([a], [b]) => b.localeCompare(a))
-    .flatMap(([key, entry]) => pageGroupsForRead(entry, key)
-      .map((group, index) => ({ key, group, index }))
-      .filter(({ group }) => hasUserContent(group, key)));
+// Modern strokes can be on either leaf. Older imports may have a single
+// marks array, a freehand drawing, or a raster image on the right page.
+function inkSide(group) {
+  const { marks } = group;
+  if (group.ink || group.strokes?.length || marks?.right?.length || (Array.isArray(marks) && marks.length)) return "right";
+  return marks?.left?.length ? "left" : null;
 }
 
 function searchablePageText(group, key) {
@@ -127,98 +124,268 @@ function searchablePageText(group, key) {
   ].filter(Boolean).join(" ");
 }
 
-function filterJournalPages(pages, filters, textCache) {
-  const { query = "", scope = "all", type = "all", progress = "all", tag = "", start = "", end = "" } = filters;
-  const terms = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
-  return pages.filter(page => {
-    const { key, group } = page;
-    if (scope === "bookmarks" && !group.bookmarked) return false;
-    if (type !== "all" && group.mode !== type) return false;
-    if (progress === "drafts" && !hasEntryDrafts(group)) return false;
-    if (progress === "pending" && !pendingTarget(group)) return false;
-    if (tag && !(group.tags || []).includes(tag)) return false;
-    // Calendar pages span a period; a date filter should include overlapping weeks/months.
-    if (end && key > end) return false;
-    if (start && key < start) {
-      if (!CALENDAR_PAGE_MODES.has(group.mode)) return false;
-      const last = parseDate(key);
-      if (group.mode === "weekly") last.setDate(last.getDate() + 6);
-      else last.setMonth(last.getMonth() + 1, 0);
-      if (toDateKey(last) < start) return false;
-    }
-    if (!terms.length) return true;
-    let text = textCache?.get(page);
-    if (text === undefined) {
-      text = searchablePageText(group, key).toLocaleLowerCase();
-      textCache?.set(page, text);
-    }
-    return terms.every((term) => text.includes(term));
-  });
-}
-
-// Pick an actionable target in the same order as the visible controls.
-function pendingTarget(group, taskId) {
-  const bullets = group.mode === "bullet";
-  const rows = bullets ? (group.bullets || []) : (group.tasks || []).filter(isUserTask);
-  const index = rows.findIndex(item => !item.done && (!bullets || item.type === "task") && (!taskId || item.id === taskId));
-  if (index < 0) return null;
-  const selector = bullets ? "#bulletList li" : "#taskList li";
-  return { selector, index, label: "未完成待办", text: rows[index].text, kind: "pending" };
-}
-
-function draftTarget(group) {
-  const field = firstDraftField(group);
-  if (!field) return null;
-  const name = { task: "待办", tag: "页签", fragment: "便签", bullet: "速记" }[field];
-  return { selector: `#${field}Input`, label: name + "草稿", text: "有未提交的草稿", index: 0, kind: "draft" };
-}
-
-// A spread contains two leaves, and several fields are under disclosures.
-// Keep the excerpt and the destination together, even for an unfiltered bookmark.
-function reviewTarget(group, query = "", tag = "", progress = "all") {
-  if (progress === "drafts") return draftTarget(group);
-  if (progress === "pending") return pendingTarget(group);
-  const fields = [];
-  const add = (selector, label, value, index = 0) => {
-    const text = String(value || "").trim();
-    if (text) fields.push({ selector, label, text, index });
-  };
-  add("#journalEditor", "正文", group.text || plainTextFromHtml(group.html || ""));
-  add(MODE_COPY[group.mode]?.focusLabel ? "#modeFocusInput" : "#focusInput", "重点", group.focus);
-  (group.fragments || []).forEach((item, i) => add("#fragmentList li", "便签", item.text, i));
-  (group.tasks || []).filter(isUserTask)
-    .forEach((item, i) => add("#taskList li", "待办", item.text, i));
-  (group.bullets || []).forEach((item, i) => add("#bulletList li", "速记", item.text, i));
-  (group.photos || []).forEach((item, i) => add("#photoGrid figure", "照片", [item.caption, item.name].filter(Boolean).join(" "), i));
-  (group.tags || []).forEach((value, i) => add("#tagList .tag-pill", "页签", value, i));
-  if (group.mode === "weekly") {
-    for (const [key, text] of Object.entries(group.week || {})) {
-      add("#weekGrid textarea", "周计划", text, (parseDate(key).getDay() + 6) % 7);
-    }
-  }
-  for (const [field, value] of Object.entries(group.modules?.[group.mode] || {})) {
-    if (field === "days") {
-      for (const [day, note] of Object.entries(value || {})) {
-        if (/^\d{4}-\d{2}-\d{2}$/.test(day)) add(`#collectionView [data-day-note="${day}"]`, "月历", note);
+// Search has no dependency on drawer controls. A snapshot owns all derived
+// data for the time the drawer is open. Rebuilding it drops the text cache.
+const {
+  journalPageIndex, filterJournalPages, buildReviewIndex, pendingTarget,
+  reviewTarget, reviewExcerpt, pageGroupExcerpt, findReviewTerm,
+} = (() => {
+  function journalPageIndex(entries = state.entries, summaries = state.health?.summaries) {
+    const pages = [];
+    for (const key of Object.keys(entries).sort().reverse()) {
+      const groups = pageGroupsForRead(entries[key], key);
+      const counts = { day: 0, week: 0, month: 0 };
+      const first = pages.length;
+      for (const [index, group] of groups.entries()) {
+        const scope = pageScopeForMode(group.mode);
+        // Even an unwritten spread takes up two page numbers.
+        const position = counts[scope]++;
+        if (hasUserContent(group, key, summaries)) pages.push({ key, group, index, scope, position });
       }
-    } else if (/^[a-z]+$/i.test(field) && !["progress", "rating"].includes(field)) {
-      add(`#collectionView [data-module-field="${field}"]`, LAYOUT_LABELS[group.mode], value);
+      for (let i = first; i < pages.length; i++) pages[i].total = counts[pages[i].scope];
     }
+    return pages;
   }
-  if (!isDefaultDayTitle(group.title)) add("#entryTitle", "标题", group.title);
-  for (const term of query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean)) {
-    const hit = fields.find(field => field.text.toLocaleLowerCase().includes(term));
-    if (hit) return { ...hit, term };
+
+  // Use the same spelling for filtering, result targeting and highlighting.
+  // Users often mix full-width letters and numbers with ASCII on a Chinese IME.
+  function fold(text) {
+    return text.normalize("NFKC").toLowerCase();
   }
-  if (tag) return fields.find(field => field.label === "页签" && field.text === tag);
-  if (fields.length) return fields[0];
-  // Drafts stay out of excerpts and keyword searches; offer a way back to the unfinished field.
-  const draft = draftTarget(group);
-  if (draft) return draft;
-  if (group.ink || group.strokes?.length || group.marks?.right?.length) return { selector: ".paper-page--right", label: "手写", text: "右页手写", index: 0 };
-  if (group.marks?.left?.length) return { selector: ".paper-page--left", label: "手写", text: "左页手写", index: 0 };
-  return null;
-}
+
+  function termsFor(query = "") {
+    return [...new Set(fold(query).split(/\s+/).filter(Boolean))];
+  }
+
+  let segmenter;
+  function findReviewTerm(text, terms) {
+    if (!terms.length || !text) return null;
+    const folded = fold(text);
+    for (const term of terms) {
+      const start = folded.indexOf(term);
+      if (start < 0) continue;
+      const end = start + term.length;
+      if (folded.length === text.length) return { term, start, end };
+      // Compatibility forms such as ﬁ or e + combining accent can change
+      // length. Preserve the source spelling and cut only on grapheme edges.
+      if (!Intl.Segmenter) return null;
+      segmenter ??= new Intl.Segmenter();
+      let offset = 0;
+      let from;
+      for (const { segment, index } of segmenter.segment(text)) {
+        offset += fold(segment).length;
+        if (from === undefined && offset > start) from = index;
+        if (offset >= end) return { term, start: from, end: index + segment.length };
+      }
+    }
+    return null;
+  }
+
+  function overlaps(key, mode, start, end) {
+    if (end && key > end) return false;
+    if (!start || key >= start) return true;
+    if (!CALENDAR_PAGE_MODES.has(mode)) return false;
+    const last = parseDate(key);
+    if (mode === "weekly") last.setDate(last.getDate() + 6);
+    else last.setMonth(last.getMonth() + 1, 0);
+    return toDateKey(last) >= start;
+  }
+
+  function isPhotoSticker(item) {
+    return item.type === "photo" && Boolean(item.photo);
+  }
+
+  function filterJournalPages(pages, filters, cache, terms = termsFor(filters.query)) {
+    const { scope = "all", type = "all", progress, media, tag, start, end } = filters;
+    if (start && end && start > end) return [];
+    return pages.filter(page => {
+      const { key, group } = page;
+      if (scope === "bookmarks" && !group.bookmarked) return false;
+      if (type !== "all" && group.mode !== type) return false;
+      if (tag && !group.tags?.includes(tag)) return false;
+      if (!overlaps(key, group.mode, start, end)) return false;
+      if (media === "photos" && !group.photos?.length && !group.stickers?.some(isPhotoSticker)) return false;
+      if (media === "ink" && !inkSide(group)) return false;
+      if (progress === "drafts" && !hasEntryDrafts(group)) return false;
+      if (progress === "pending" && !pendingTarget(group)) return false;
+      if (!terms.length) return true;
+      let text = cache?.get(page);
+      if (!text) {
+        const source = searchablePageText(group, key);
+        text = { source, folded: fold(source) };
+        cache?.set(page, text);
+      }
+      return terms.every(term => text.folded.includes(term));
+    });
+  }
+
+  function buildReviewIndex(entries = state.entries, summaries = state.health?.summaries) {
+    const pages = journalPageIndex(entries, summaries);
+    const tags = new Set();
+    for (const { group } of pages) for (const tag of group.tags) tags.add(tag);
+    const cache = new Map();
+    const fields = new WeakMap();
+    const filter = (filters, terms) => filterJournalPages(pages, filters, cache, terms);
+    function search(filters) {
+      const terms = termsFor(filters.query);
+      const matches = filter(filters, terms);
+      function describe(page) {
+        const { key, group } = page;
+        const target = targetFor(group, terms, terms.length ? filters.tag : "", filters.progress, filters.media, fields);
+        const excerpt = excerptFor(group, key, terms, target, cache.get(page)?.source);
+        return { target, excerpt };
+      }
+      return { matches, describe };
+    }
+    return { tags, filter, search };
+  }
+
+  // This order mirrors the fields visible on the paper. A progress filter
+  // resumes work first, then a media filter selects the requested leaf.
+  function pendingTarget(group, taskId, terms = []) {
+    const bullets = group.mode === "bullet";
+    const rows = bullets ? (group.bullets || []) : (group.tasks || []).filter(isUserTask);
+    const selector = bullets ? "#bulletList li" : "#taskList li";
+    let first = null;
+    for (const [index, item] of rows.entries()) {
+      if (item.done || (bullets && item.type !== "task") || (taskId && item.id !== taskId)) continue;
+      const target = { selector, index, label: "未完成待办", text: item.text, kind: "pending" };
+      if (!terms.length) return target;
+      const hit = findReviewTerm(item.text, terms);
+      if (hit) return { ...target, ...hit };
+      first ??= target;
+    }
+    return first;
+  }
+
+  function draftTarget(group) {
+    const field = firstDraftField(group);
+    if (!field) return null;
+    const name = { task: "待办", tag: "页签", fragment: "便签", bullet: "速记" }[field];
+    return { selector: "#" + field + "Input", label: name + "草稿", text: "有未提交的草稿", index: 0, kind: "draft" };
+  }
+
+  function leafTarget(side, label, text) {
+    return { selector: ".paper-page--" + side, label, text, index: 0, kind: "media" };
+  }
+
+  function writingTarget(group) {
+    const side = inkSide(group);
+    if (!side) return null;
+    return leafTarget(side, "手写", side === "right" ? "右页手写" : "左页手写");
+  }
+
+  function photoText(photo, i) {
+    return [photo.caption, photo.name].filter(Boolean).join(" ") || "照片 " + (i + 1);
+  }
+
+  function photoTarget(group, terms) {
+    const photos = group.photos || [];
+    let first = null;
+    for (const [index, photo] of photos.entries()) {
+      const text = photoText(photo, index);
+      const target = { selector: "#photoGrid figure", label: "照片", text, index, kind: "media" };
+      const hit = findReviewTerm(text, terms);
+      if (hit) return { ...target, ...hit };
+      first ??= target;
+      if (!terms.length) break;
+    }
+    if (first) return first;
+    const stickers = group.stickers?.filter(isPhotoSticker);
+    if (!stickers?.length) return null;
+    // Placed photos live in one shared layer, outside both paper elements.
+    return leafTarget(stickers[0].side === "right" ? "right" : "left", "照片", stickers.length + " 张照片");
+  }
+
+  function reviewTarget(group, query = "", tag = "", progress = "all", media = "all") {
+    return targetFor(group, termsFor(query), tag, progress, media);
+  }
+
+  function pageFields(group) {
+    const fields = [];
+    const add = (selector, label, value, index = 0) => {
+      const text = String(value || "").trim();
+      if (text) fields.push({ selector, label, text, index });
+    };
+    add("#journalEditor", "正文", group.text || (group.html && plainTextFromHtml(group.html)));
+    add(MODE_COPY[group.mode]?.focusLabel ? "#modeFocusInput" : "#focusInput", "重点", group.focus);
+    (group.fragments || []).forEach((item, i) => add("#fragmentList li", "便签", item.text, i));
+    (group.tasks || []).filter(isUserTask)
+      .forEach((item, i) => add("#taskList li", "待办", item.text, i));
+    (group.bullets || []).forEach((item, i) => add("#bulletList li", "速记", item.text, i));
+    (group.photos || []).forEach((item, i) => add("#photoGrid figure", "照片", photoText(item, i), i));
+    (group.tags || []).forEach((value, i) => add("#tagList .tag-pill", "页签", value, i));
+    if (group.mode === "weekly") {
+      for (const [key, text] of Object.entries(group.week || {})) {
+        add("#weekGrid textarea", "周计划", text, (parseDate(key).getDay() + 6) % 7);
+      }
+    }
+    for (const [field, value] of Object.entries(group.modules?.[group.mode] || {})) {
+      if (field === "days") {
+        for (const [day, note] of Object.entries(value || {})) {
+          if (/^\d{4}-\d{2}-\d{2}$/.test(day)) add(`#collectionView [data-day-note="${day}"]`, "月历", note);
+        }
+      } else if (/^[a-z]+$/i.test(field) && !["progress", "rating"].includes(field)) {
+        add(`#collectionView [data-module-field="${field}"]`, LAYOUT_LABELS[group.mode], value);
+      }
+    }
+    if (!isDefaultDayTitle(group.title)) add("#entryTitle", "标题", group.title);
+    return fields;
+  }
+
+  function targetFor(group, terms, tag, progress, media, cache) {
+    if (progress === "drafts") return draftTarget(group);
+    if (progress === "pending") return pendingTarget(group, null, terms);
+    if (media === "photos") return photoTarget(group, terms);
+    if (media === "ink") return writingTarget(group);
+    let fields = cache?.get(group);
+    if (!fields) {
+      fields = pageFields(group);
+      cache?.set(group, fields);
+    }
+    if (terms.length) {
+      for (const field of fields) {
+        const hit = findReviewTerm(field.text, terms);
+        if (hit) return { ...field, ...hit };
+      }
+    }
+    if (tag) {
+      const hit = fields.find(field => field.label === "页签" && field.text === tag);
+      if (hit) return hit;
+    }
+    return fields[0] || draftTarget(group) || writingTarget(group) || photoTarget(group, terms);
+  }
+
+  function reviewExcerpt(group, key, query, target = reviewTarget(group, query)) {
+    return excerptFor(group, key, termsFor(query), target);
+  }
+
+  function excerptFor(group, key, terms, target, cachedSource) {
+    const plain = () => escapeHtml(pageGroupExcerpt(group, target));
+    if (!terms.length || target?.kind === "draft") return plain();
+    const pinned = target?.kind === "pending" || target?.kind === "media";
+    if (pinned && !target.term) return plain();
+    const source = target?.term ? target.text : cachedSource ?? searchablePageText(group, key);
+    const hit = target?.term ? target : findReviewTerm(source, terms);
+    if (!hit) return plain();
+    const start = Math.max(0, hit.start - 24);
+    const end = Math.min(source.length, hit.end + 60);
+    const before = escapeHtml(source.slice(start, hit.start));
+    const match = escapeHtml(source.slice(hit.start, hit.end));
+    const after = escapeHtml(source.slice(hit.end, end));
+    return (start ? "…" : "") + before + "<mark>" + match + "</mark>" + after + (end < source.length ? "…" : "");
+  }
+
+  function pageGroupExcerpt(group, target = reviewTarget(group)) {
+    const value = target?.text || (group.bookmarked ? "已夹书签" : "打开当天内页");
+    return value.replace(/\s+/g, " ").slice(0, 34);
+  }
+
+  return {
+    journalPageIndex, filterJournalPages, buildReviewIndex, pendingTarget,
+    reviewTarget, reviewExcerpt, pageGroupExcerpt, findReviewTerm,
+  };
+})();
 
 function openReviewPage(key, index, target, keyboard = false) {
   openPageGroupForDate(key, index);
@@ -257,10 +424,10 @@ function openReviewPage(key, index, target, keyboard = false) {
     const walker = document.createTreeWalker(item, NodeFilter.SHOW_TEXT);
     while (walker.nextNode()) {
       const node = walker.currentNode;
-      const offset = node.data.toLocaleLowerCase().indexOf(target.term);
-      if (offset < 0) continue;
+      const hit = findReviewTerm(node.data, [target.term]);
+      if (!hit) continue;
       const range = document.createRange();
-      range.setStart(node, Math.min(offset, node.length));
+      range.setStart(node, Math.min(hit.start, node.length));
       range.collapse(true);
       const box = range.getBoundingClientRect();
       if (box.height) paper.scrollTop += box.top - paper.getBoundingClientRect().top - paper.clientHeight / 3;
@@ -269,39 +436,14 @@ function openReviewPage(key, index, target, keyboard = false) {
   });
 }
 
-function reviewExcerpt(group, key, query, target = reviewTarget(group, query)) {
-  if (!query || target?.kind === "draft") return escapeHtml(pageGroupExcerpt(group, target));
-  const source = (target?.term || target?.kind === "pending") ? target.text : searchablePageText(group, key);
-  const term = query.split(/\s+/).find((word) => word && source.toLocaleLowerCase().includes(word.toLocaleLowerCase()));
-  if (!term) return escapeHtml(pageGroupExcerpt(group, target));
-  const index = source.toLocaleLowerCase().indexOf(term.toLocaleLowerCase());
-  const start = Math.max(0, index - 24);
-  const end = Math.min(source.length, index + term.length + 60);
-  return `${start ? "…" : ""}${escapeHtml(source.slice(start, index))}<mark>${escapeHtml(source.slice(index, index + term.length))}</mark>${escapeHtml(source.slice(index + term.length, end))}${end < source.length ? "…" : ""}`;
-}
-
-function pageGroupExcerpt(group, target = reviewTarget(group)) {
-  const value = target?.text || (group.bookmarked ? "已夹书签" : "打开当天内页");
-  return value.replace(/\s+/g, " ").slice(0, 34);
-}
-
-// Keep one search snapshot per open drawer. A journal change replaces
-// the snapshot, whereas typing and filter changes reuse its lazy text cache.
-function buildReviewIndex() {
-  const pages = journalPageIndex();
-  const tags = new Set(pages.flatMap(({ group }) => group.tags));
-  const text = new Map();
-  return { tags, filter: filters => filterJournalPages(pages, filters, text) };
-}
-
 const reviewPanel = (() => {
   let reviewScope = "all";
-  let reviewLimit = 20;
-  let reviewFilterSignature = "";
-
+  const pageSize = 20;
   let reviewIndex = null;
+  let results = null;
   function releaseReviewIndex() {
     reviewIndex = null;
+    results = null;
   }
 
   function renderSearch({ force = false } = {}) {
@@ -316,80 +458,103 @@ const reviewPanel = (() => {
     applyReviewFilters();
   }
 
-  function applyReviewFilters() {
-    if (!reviewIndex) return;
-    const tag = elements.reviewTagFilter.value;
-    const filters = {
+  function readFilters() {
+    return {
       query: elements.searchInput.value.trim(), scope: reviewScope,
-      type: elements.reviewTypeFilter.value, progress: elements.reviewProgressFilter.value, tag,
+      type: elements.reviewTypeFilter.value, tag: elements.reviewTagFilter.value,
+      progress: elements.reviewProgressFilter.value, media: elements.reviewMediaFilter.value,
       start: elements.reviewStartDate.value, end: elements.reviewEndDate.value,
     };
-    const signature = JSON.stringify(filters);
-    if (signature !== reviewFilterSignature) reviewLimit = 20;
-    reviewFilterSignature = signature;
-    const invalidRange = filters.start && filters.end && filters.start > filters.end;
-    elements.reviewEndDate.setCustomValidity(invalidRange ? "结束日期不能早于开始日期" : "");
-    const matches = invalidRange ? [] : reviewIndex.filter(filters);
-    const criteria = [
+  }
+
+  function activeCriteria(filters) {
+    return [
       filters.type !== "all" && LAYOUT_LABELS[filters.type],
       filters.progress !== "all" && elements.reviewProgressFilter.selectedOptions[0].textContent,
-      filters.tag && `#${filters.tag}`,
-      filters.start && filters.end ? `${filters.start} 至 ${filters.end}` :
-        filters.start ? `从 ${filters.start} 起` : filters.end && `截至 ${filters.end}`,
+      filters.media !== "all" && elements.reviewMediaFilter.selectedOptions[0].textContent,
+      filters.tag && "#" + filters.tag,
+      filters.start && filters.end ? filters.start + " 至 " + filters.end :
+        filters.start ? "从 " + filters.start + " 起" : filters.end && "截至 " + filters.end,
     ].filter(Boolean);
-    const hasFilters = criteria.length > 0 || Boolean(filters.query) || reviewScope !== "all";
+  }
+
+  function emptyMessage(filters, criteria, invalidRange) {
+    if (invalidRange) return "请调整日期范围。";
+    if (filters.query || criteria.length > 1) return "没有符合条件的内页。";
+    if (filters.scope === "bookmarks") {
+      return criteria.length ? "没有符合条件的书签。" : "还没有书签。在页脚点一下书签，就能在这里找到那一页。";
+    }
+    if (filters.progress === "drafts") return "没有未提交的草稿。";
+    if (filters.progress === "pending") return "没有未完成的待办。";
+    if (filters.media === "photos") return "还没有照片。可以在素材里贴一张照片。";
+    if (filters.media === "ink") return "还没有手写。用笔在任意一页写下几笔，就能在这里找到。";
+    return criteria.length ? "没有符合条件的内页。" : "还没有写过的页。";
+  }
+
+  function applyReviewFilters() {
+    if (!reviewIndex) return;
+    const filters = readFilters();
+    const signature = JSON.stringify(filters);
+    // Some IMEs send input immediately after compositionend with the same value.
+    if (signature === results?.signature) return;
+    results = { ...reviewIndex.search(filters), signature };
+    const invalidRange = filters.start && filters.end && filters.start > filters.end;
+    elements.reviewEndDate.setCustomValidity(invalidRange ? "结束日期不能早于开始日期" : "");
+    const criteria = activeCriteria(filters);
     elements.reviewFilterToggle.classList.toggle("has-filters", criteria.length > 0);
     elements.reviewDateLabel.hidden = !criteria.length || !elements.reviewFilters.hidden;
     elements.reviewDateLabel.textContent = criteria.join(" · ");
-    elements.reviewSummary.textContent = invalidRange ? "结束日期不能早于开始日期" : `共 ${matches.length} 条${matches.length > reviewLimit ? ` · 已显示 ${reviewLimit} 条` : ""}`;
-    elements.reviewResetButton.hidden = !hasFilters;
-    elements.reviewMoreButton.hidden = matches.length <= reviewLimit;
+    elements.reviewResetButton.hidden = !criteria.length && !filters.query && filters.scope === "all";
     elements.searchResults.replaceChildren();
-    if (!matches.length) {
-      const emptyBookmarks = reviewScope === "bookmarks" && !filters.query && !criteria.length;
-      const progressOnly = reviewScope === "all" && !filters.query && criteria.length === 1;
-      const message = invalidRange ? "请调整日期范围。" :
-        emptyBookmarks ? "还没有书签。在页脚点一下书签，就能在这里找到那一页。" :
-        progressOnly && filters.progress === "drafts" ? "没有未提交的草稿。" :
-        progressOnly && filters.progress === "pending" ? "没有未完成的待办。" :
-        hasFilters ? "没有符合条件的内页。" : "还没有写过的页。";
-      appendEmptyState(elements.searchResults, message, "p");
-      return;
+    if (results.matches.length) return appendBatch();
+    elements.reviewSummary.textContent = invalidRange ? "结束日期不能早于开始日期" : "共 0 条";
+    elements.reviewMoreButton.hidden = true;
+    appendEmptyState(elements.searchResults, emptyMessage(filters, criteria, invalidRange), "p");
+  }
+
+  // Keep already rendered buttons and keyboard focus intact while paging.
+  function appendBatch() {
+    if (!results) return;
+    const start = elements.searchResults.children.length;
+    const count = results.matches.length;
+    const end = Math.min(count, start + pageSize);
+    const fragment = document.createDocumentFragment();
+    for (let i = start; i < end; i++) {
+      const page = results.matches[i];
+      fragment.append(resultButton(page, results.describe(page)));
     }
-    matches.slice(0, reviewLimit).forEach(({ key, group, index }) => {
-      const date = parseDate(key);
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "review-page";
-      const label = LAYOUT_LABELS[group.mode] || "自由内页";
-      // A shared filter tag says nothing about which of the matching pages to open.
-      const summary = reviewTarget(group, filters.query, filters.query ? filters.tag : "", filters.progress);
-      // The date column already says which day it is; the meta line adds what the column cannot.
-      const sameYear = key.slice(0, 4) === todayKey().slice(0, 4);
-      const scope = pageScopeForMode(group.mode);
-      const positions = scopedGroupIndexes(state.entries[key], scope);
-      const position = Math.max(0, positions.indexOf(index));
-      const meta = [
-        !sameYear && `${date.getFullYear()}年`,
-        scope === "day" && WEEKDAY_NAMES[date.getDay()],
-        group.mode === "daily" ? summary?.label || "日记" : label,
-        positions.length > 1 && `第 ${pageRangeLabel(position)} 页`,
-      ].filter(Boolean).join(" · ");
-      const title = isDefaultDayTitle(group.title) || summary?.label === "标题" ? "" : group.title || "";
-      button.innerHTML = `
-        <span class="review-page__date" aria-hidden="true"><small>${date.getMonth() + 1}月</small><strong>${String(date.getDate()).padStart(2, "0")}</strong></span>
-        <span class="review-page__body">
-          ${title ? `<strong class="review-page__title">${escapeHtml(title)}</strong>` : ""}
-          <span class="review-page__excerpt">${reviewExcerpt(group, key, filters.query, summary)}</span>
-          <small class="review-page__meta">${escapeHtml(meta)}</small>
-        </span>
-        ${group.bookmarked ? '<svg class="review-page__bookmark" aria-label="已夹书签"><use href="#icon-bookmark"></use></svg>' : ""}`;
-      const pageDate = `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`;
-      const preview = button.querySelector(".review-page__excerpt").textContent;
-      button.setAttribute("aria-label", [pageDate, label, `第 ${pageRangeLabel(position)} 页`, summary?.label, title, preview, group.bookmarked && "已夹书签"].filter(Boolean).join("，"));
-      button.addEventListener("click", event => openReviewPage(key, index, summary, event.detail === 0));
-      elements.searchResults.append(button);
-    });
+    elements.searchResults.append(fragment);
+    elements.reviewMoreButton.hidden = end >= count;
+    elements.reviewSummary.textContent = "共 " + count + " 条" + (end < count ? " · 已显示 " + end + " 条" : "");
+  }
+
+  function resultButton({ key, group, index, scope, position, total }, { target: summary, excerpt }) {
+    const date = parseDate(key);
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "review-page";
+    const label = LAYOUT_LABELS[group.mode] || "自由内页";
+    const sameYear = key.slice(0, 4) === todayKey().slice(0, 4);
+    const meta = [
+      !sameYear && `${date.getFullYear()}年`,
+      scope === "day" && WEEKDAY_NAMES[date.getDay()],
+      group.mode === "daily" ? summary?.label || "日记" : label,
+      total > 1 && `第 ${pageRangeLabel(position)} 页`,
+    ].filter(Boolean).join(" · ");
+    const title = isDefaultDayTitle(group.title) || summary?.label === "标题" ? "" : group.title || "";
+    button.innerHTML = `
+      <span class="review-page__date" aria-hidden="true"><small>${date.getMonth() + 1}月</small><strong>${String(date.getDate()).padStart(2, "0")}</strong></span>
+      <span class="review-page__body">
+        ${title ? `<strong class="review-page__title">${escapeHtml(title)}</strong>` : ""}
+        <span class="review-page__excerpt">${excerpt}</span>
+        <small class="review-page__meta">${escapeHtml(meta)}</small>
+      </span>
+      ${group.bookmarked ? '<svg class="review-page__bookmark" aria-label="已夹书签"><use href="#icon-bookmark"></use></svg>' : ""}`;
+    const pageDate = `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`;
+    const preview = button.querySelector(".review-page__excerpt").textContent;
+    button.setAttribute("aria-label", [pageDate, label, `第 ${pageRangeLabel(position)} 页`, summary?.label, title, preview, group.bookmarked && "已夹书签"].filter(Boolean).join("，"));
+    button.addEventListener("click", event => openReviewPage(key, index, summary, event.detail === 0));
+    return button;
   }
 
   function setReviewScope(scope) {
@@ -408,6 +573,7 @@ const reviewPanel = (() => {
     elements.searchInput.value = "";
     elements.reviewTypeFilter.value = "all";
     elements.reviewProgressFilter.value = "all";
+    elements.reviewMediaFilter.value = "all";
     elements.reviewTagFilter.value = "";
     elements.reviewStartDate.value = "";
     elements.reviewEndDate.value = "";
@@ -436,8 +602,7 @@ const reviewPanel = (() => {
     elements.reviewResetButton.addEventListener("click", resetReviewFilters);
     elements.reviewMoreButton.addEventListener("click", () => {
       const previousCount = elements.searchResults.children.length;
-      reviewLimit += 20;
-      applyReviewFilters();
+      appendBatch();
       elements.searchResults.children[previousCount]?.focus();
     });
     let composing = false;

@@ -17,7 +17,43 @@
     <link rel="icon" href="./assets/openpages-mark.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="./assets/apple-touch-icon.png" />
     <link rel="manifest" href="./manifest.webmanifest" />
-    <link rel="stylesheet" href="./app.css?v=20261214-journal" />
+    <script>
+      // This guard must load even if the journal script itself cannot be fetched.
+      const journalStartup = (() => {
+        let failed = false;
+        function fail(error) {
+          if (failed) return;
+          failed = true;
+          console.error("OpenPages startup failed", error);
+          const show = () => {
+            const dialog = document.getElementById("startupFailure");
+            dialog.addEventListener("cancel", event => event.preventDefault());
+            dialog.querySelector("button").onclick = () => location.reload();
+            dialog.showModal();
+          };
+          if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", show, { once: true });
+          else show();
+        }
+        function check(event) {
+          if (event instanceof ErrorEvent || event.target?.matches?.('script[src], link[rel="stylesheet"]')) fail(event);
+        }
+        window.addEventListener("error", check, true);
+        return async start => {
+          if (failed) return;
+          try {
+            await start();
+            if (!failed) document.querySelector(".app-shell").inert = false;
+          } catch (error) {
+            fail(error);
+          } finally {
+            window.removeEventListener("error", check, true);
+          }
+        };
+      })();
+    </script>
+    <link rel="stylesheet" href="./app.css?v=20261214-ready" />
+    <link rel="stylesheet" href="./assets/journal/settings.css?v=20261214-ready" />
+    <link rel="stylesheet" href="./assets/journal/controls.css?v=20261214-ready" />
   </head>
   <body class="editor-shell" data-input-mode="write" data-view="today" data-page="dot" data-theme="daylight" data-book="closed">
     <svg class="icon-sprite" aria-hidden="true">
@@ -82,10 +118,8 @@
         <path d="M10.8 18.1a7.3 7.3 0 1 0 0-14.6 7.3 7.3 0 0 0 0 14.6Z" />
         <path d="m16 16 4.4 4.4" />
       </symbol>
-      <symbol id="icon-lock" viewBox="0 0 24 24">
-        <path d="M6.5 10h11c.9 0 1.5.7 1.5 1.5v7c0 .9-.6 1.5-1.5 1.5h-11c-.9 0-1.5-.6-1.5-1.5v-7c0-.8.6-1.5 1.5-1.5Z" />
-        <path d="M8.5 10V7.5a3.5 3.5 0 0 1 7 0V10" />
-        <path d="M12 14.2v2.2" />
+      <symbol id="icon-hide" viewBox="0 0 24 24">
+        <path d="M3 8c4.2 7.6 13.8 7.6 18 0M5.6 11.3 3 14m6.6-.8-1 3.6m5.8-3.6 1 3.6m3-5.5L21 14" />
       </symbol>
       <symbol id="icon-spark" viewBox="0 0 24 24">
         <path d="M12 2.8 14 9l6.2 2-6.2 2-2 6.2-2-6.2-6.2-2 6.2-2 2-6.2Z" />
@@ -116,13 +150,21 @@
         <path d="M4 5h7M15 5h5M4 12h3M11 12h9M4 19h9M17 19h3" />
         <path d="M11 3v4M7 10v4M13 17v4" />
       </symbol>
+      <symbol id="icon-photo" viewBox="0 0 24 24">
+        <rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9.5" r="1.5"/><path d="m4 18 5-5 3 3 4.5-5 4.5 5"/>
+      </symbol>
       <symbol id="icon-print" viewBox="0 0 24 24">
         <path d="M7 8V3.8h10V8M7 17H5.5A2.5 2.5 0 0 1 3 14.5v-4A2.5 2.5 0 0 1 5.5 8h13a2.5 2.5 0 0 1 2.5 2.5v4a2.5 2.5 0 0 1-2.5 2.5H17" />
         <path d="M7 14h10v7H7zM17.5 11h.1" />
       </symbol>
     </svg>
 
-    <div class="app-shell">
+    <dialog id="startupFailure" class="notepaper" aria-labelledby="startupTitle" closedby="none">
+      <h2 id="startupTitle">手帐未能完整打开</h2>
+      <p>请重新载入页面。无需清除浏览器数据。</p>
+      <button class="wide-button" type="button" autofocus>重新载入</button>
+    </dialog>
+    <div class="app-shell" inert>
       <aside id="notebookSidebar" class="sidebar" aria-label="日期与最近页面">
         <a class="brand" href="#" aria-label="开页首页">
           <span class="brand-mark"><img src="./assets/openpages-mark.svg" width="36" height="36" alt="" /></span>
@@ -136,8 +178,8 @@
           <button type="button" class="is-current" id="returnToNotebook"><svg><use href="#icon-book"></use></svg><span>我的手帐</span></button>
           <button type="button" data-open-mobile-panel="review" aria-keyshortcuts="Control+k Meta+k"><svg><use href="#icon-search"></use></svg><span>全部记录</span></button>
           <button type="button" id="bookshelf"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h5v16H3zM8 4h5v16H8zM14 5l4-1 3 15-4 1zM3 9h5m0 7h5"/></svg><span>切换手帐</span></button>
-          <button type="button" id="shadeMobile"><svg><use href="#icon-lock"></use></svg><span>隐私帘</span></button>
-          <a href="./assets/weekend/" class="journey-shortcut" target="_blank" rel="noopener"><svg aria-hidden="true"><use href="#icon-print"></use></svg>旅行纪念票</a>
+          <button type="button" id="sidebarFocusButton"><svg aria-hidden="true"><use href="#icon-focus"></use></svg><span>专注书写</span></button>
+          <button type="button" id="shadeMobile" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#icon-hide"></use></svg><span>暂时遮住</span></button>
         </nav>
         <details class="date-browser">
           <summary><svg aria-hidden="true"><use href="#icon-calendar"></use></svg><span>按日期查找</span></summary>
@@ -162,6 +204,7 @@
         </section>
 
         <div class="sidebar-footer">
+          <a href="./assets/weekend/" class="journey-shortcut" target="_blank" rel="noopener"><svg aria-hidden="true"><use href="#icon-print"></use></svg>旅行纪念票</a>
           <a class="support-link" id="sidebarSupportLink" href="#" target="_blank" rel="noopener" hidden><svg><use href="#icon-coffee"></use></svg><span>支持开页</span><small>爱发电 · 按月支持</small></a>
           <button type="button" data-open-mobile-panel="open"><svg><use href="#icon-sliders"></use></svg><span>设置与备份</span></button>
           <button type="button" id="sidebarCloseBookButton"><svg><use href="#icon-book"></use></svg><span>合上本子</span></button>
@@ -187,142 +230,95 @@
 
       <main class="workspace">
         <div class="document-chrome">
-        <header class="topbar">
-          <button type="button" id="sidebarToggle" class="shell-icon" aria-label="切换手帐侧栏" aria-controls="notebookSidebar" aria-expanded="true" title="手帐侧栏"><svg><use href="#icon-panel-left"></use></svg></button>
-          <div>
-            <p class="eyebrow">OpenPages</p>
-            <h1 id="pageHeading">今日手帐</h1>
+          <header class="topbar">
+          <h1 id="pageHeading" hidden>今日手帐</h1>
+          <div class="date-nav" role="group" aria-label="日期导航">
+            <button type="button" id="sidebarToggle" aria-label="切换手帐侧栏" aria-controls="notebookSidebar" aria-expanded="true" title="手帐侧栏"><svg><use href="#icon-panel-left"></use></svg></button>
+            <button type="button" id="prevDayButton" title="前一天（←）" aria-label="前一天"><svg><use href="#icon-chevron-left"></use></svg></button>
+            <label class="top-date">
+              <span class="top-date__text" id="topDateText" aria-hidden="true"></span>
+              <input id="topDatePicker" type="date" aria-label="记录日期" />
+            </label>
+            <button type="button" id="nextDayButton" title="后一天（→）" aria-label="后一天"><svg><use href="#icon-chevron-right"></use></svg></button>
+            <button type="button" id="todayButton" title="回到今天（T）" hidden>今天</button>
           </div>
-          <div class="date-nav" aria-label="日期记录导航">
-            <button type="button" id="prevDayButton" title="前一天（←）" aria-label="前一天"><svg aria-hidden="true"><use href="#icon-chevron-left"></use></svg></button>
-            <div class="date-control">
-              <div class="calendar-scale-nav" aria-label="日期层级">
-                <button type="button" data-calendar-scale="day" class="is-active" aria-pressed="true">日记</button>
-                <button type="button" data-calendar-scale="week" aria-pressed="false">周计划</button>
-                <button type="button" data-calendar-scale="month" aria-pressed="false">月计划</button>
-              </div>
-              <span class="top-date">
-                <span class="top-date__text" id="topDateText" aria-hidden="true"></span>
-                <input id="topDatePicker" type="date" aria-label="记录日期" />
-              </span>
-            </div>
-            <button type="button" id="nextDayButton" title="后一天（→）" aria-label="后一天"><svg aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
-            <button type="button" id="todayButton" class="today-button" title="回到今天（T）" hidden>今天</button>
+          <div class="calendar-scale-nav" role="group" aria-label="日期层级">
+              <button type="button" data-compact="日" aria-label="日记" data-calendar-scale="day" class="is-active" aria-pressed="true">日记</button>
+              <button type="button" data-compact="周" aria-label="周计划" data-calendar-scale="week" aria-pressed="false">周计划</button>
+              <button type="button" data-compact="月" aria-label="月计划" data-calendar-scale="month" aria-pressed="false">月计划</button>
           </div>
           <div class="topbar-actions">
+            <button type="button" data-open-mobile-panel="review" aria-label="搜索与回看" title="搜索与回看（⌘ / Ctrl K）" aria-keyshortcuts="Control+k Meta+k"><svg aria-hidden="true"><use href="#icon-search"></use></svg></button>
             <button class="icon-button action-button" id="closeBookButton" type="button" title="合上本子" aria-label="合上本子">
               <svg><use href="#icon-book"></use></svg>
               <span>合上</span>
             </button>
-            <button class="icon-button action-button" id="focusModeButton" type="button" title="专注书写" aria-label="进入专注书写">
+            <button class="icon-button action-button" id="focusModeButton" type="button" aria-pressed="false" title="专注书写" aria-label="进入专注书写">
               <svg><use href="#icon-focus"></use></svg>
               <span>专注</span>
             </button>
-            <button class="icon-button action-button" id="privacyButton" type="button" title="隐私帘：临时遮住当前页面" aria-label="隐私帘：临时遮住当前页面">
-              <svg><use href="#icon-lock"></use></svg>
-              <span>隐私帘</span>
+            <button id="privacyButton" type="button" title="暂时遮住手帐（Alt ⇧ H）" aria-label="暂时遮住手帐" aria-haspopup="dialog" aria-keyshortcuts="Alt+Shift+H">
+              <svg aria-hidden="true"><use href="#icon-hide"></use></svg>
             </button>
           </div>
         </header>
         <div class="document-tools" aria-label="页面工具">
-        <section class="mobile-page-switcher" aria-label="选择编辑页面">
-          <button type="button" class="is-active" data-mobile-page-target="write">文字</button>
-          <button type="button" data-mobile-page-target="ink">手写</button>
-        </section>
-
-
           <div class="context-tools">
-                <div class="editor-toolbar" aria-label="正文排版工具">
-                  <button type="button" data-editor-command="undo" title="撤销" aria-label="撤销正文编辑"><svg><use href="#icon-undo"></use></svg><span>撤销</span></button>
-                  <button type="button" data-editor-command="redo" title="重做" aria-label="重做正文编辑"><svg><use href="#icon-redo"></use></svg><span>重做</span></button>
-                  <button type="button" data-editor-command="bold" title="加粗"><strong>B</strong><span>加粗</span></button>
-                  <button type="button" data-editor-command="italic" title="斜体"><em>I</em><span>斜体</span></button>
-                  <button type="button" data-editor-command="insertUnorderedList" title="项目符号" aria-label="项目符号"><svg aria-hidden="true"><use href="#icon-list"></use></svg><span>清单</span></button>
-                  <details class="editor-more">
-                    <summary title="更多排版" aria-label="更多排版"><svg aria-hidden="true"><use href="#icon-more"></use></svg><span>更多</span></summary>
-                    <div class="editor-more__menu">
-                      <button type="button" data-editor-command="insertOrderedList" title="编号列表"><svg aria-hidden="true"><use href="#icon-list-ordered"></use></svg><span>编号列表</span></button>
-                      <button type="button" data-editor-command="formatBlock" data-editor-value="blockquote" title="引用"><svg aria-hidden="true"><use href="#icon-quote"></use></svg><span>引用</span></button>
-                      <button type="button" data-editor-command="backColor" data-editor-value="#e6d2a4" title="标注"><svg aria-hidden="true"><use href="#icon-highlight"></use></svg><span>荧光标注</span></button>
-                      <button type="button" data-editor-insert="divider" title="分隔线"><svg aria-hidden="true"><use href="#icon-divider"></use></svg><span>分隔线</span></button>
-                      <button type="button" data-editor-insert="twocol" title="双栏"><svg aria-hidden="true"><use href="#icon-columns"></use></svg><span>双栏</span></button>
-                    </div>
-                  </details>
+            <div class="editor-toolbar" aria-label="正文排版工具">
+              <button type="button" data-editor-command="undo" title="撤销" aria-label="撤销正文编辑"><svg><use href="#icon-undo"></use></svg><span>撤销</span></button>
+              <button type="button" data-editor-command="redo" title="重做" aria-label="重做正文编辑"><svg><use href="#icon-redo"></use></svg><span>重做</span></button>
+              <button type="button" data-editor-command="bold" title="加粗"><strong>B</strong><span>加粗</span></button>
+              <button type="button" data-editor-command="italic" title="斜体"><em>I</em><span>斜体</span></button>
+              <button type="button" data-editor-command="insertUnorderedList" title="项目符号" aria-label="项目符号"><svg aria-hidden="true"><use href="#icon-list"></use></svg><span>清单</span></button>
+              <details class="editor-more">
+                <summary title="更多排版" aria-label="更多排版"><svg aria-hidden="true"><use href="#icon-more"></use></svg><span>更多</span></summary>
+                <div class="editor-more__menu">
+                  <button type="button" data-editor-command="insertOrderedList" title="编号列表"><svg aria-hidden="true"><use href="#icon-list-ordered"></use></svg><span>编号列表</span></button>
+                  <button type="button" data-editor-command="formatBlock" data-editor-value="blockquote" title="引用"><svg aria-hidden="true"><use href="#icon-quote"></use></svg><span>引用</span></button>
+                  <button type="button" data-editor-command="backColor" data-editor-value="#e6d2a4" title="标注"><svg aria-hidden="true"><use href="#icon-highlight"></use></svg><span>荧光标注</span></button>
+                  <button type="button" data-editor-insert="divider" title="分隔线"><svg aria-hidden="true"><use href="#icon-divider"></use></svg><span>分隔线</span></button>
+                  <button type="button" data-editor-insert="twocol" title="双栏"><svg aria-hidden="true"><use href="#icon-columns"></use></svg><span>双栏</span></button>
                 </div>
+              </details>
+            </div>
 
-            <div class="handwriting-tools">
-                <div class="canvas-toolbar">
-                  <span>自由手写页</span>
-                  <div>
-                    <button class="tool-button icon-only" id="undoInkButton" type="button" title="撤销上一笔" aria-label="撤销上一笔">
-                      <svg><use href="#icon-undo"></use></svg>
-                    </button>
-                    <button class="tool-button icon-only" id="redoInkButton" type="button" title="重做笔迹" aria-label="重做笔迹">
-                      <svg><use href="#icon-redo"></use></svg>
-                    </button>
-                    <button class="tool-button is-active" id="penButton" type="button" title="画笔">
-                      <svg><use href="#icon-pen"></use></svg>
-                      <span>画笔</span>
-                    </button>
-                    <button class="tool-button" id="eraserButton" type="button" title="橡皮">
-                      <svg><use href="#icon-eraser"></use></svg>
-                      <span>橡皮</span>
-                    </button>
-                  </div>
+            <div class="pen-settings">
+              <button id="inkOptionsToggle" type="button" aria-controls="penOptions" aria-expanded="false" aria-label="调笔" title="调笔">
+                <svg aria-hidden="true"><use href="#icon-sliders"></use></svg>
+              </button>
+              <div class="pen-options" id="penOptions" hidden role="group" aria-label="手写笔设置">
+                <label>笔型<select id="inkBrushPicker"></select></label>
+                <label><span>笔宽 <output id="inkSizeValue" for="inkSizeRange"></output></span>
+                  <input id="inkSizeRange" aria-label="笔宽" type="range" min="1" max="12" step="1" value="4" />
+                </label>
+                <label>套色
+                  <select id="inkPaletteSelect">
+                    <option value="stationery">文具基础</option>
+                    <option value="morandi">莫兰迪</option>
+                    <option value="botanical">植物标本</option>
+                    <option value="showa">昭和复古</option>
+                    <option value="night">夜读墨色</option>
+                  </select>
+                </label>
+                <div id="inkColorPalette" role="group" aria-label="当前套色"></div>
+                <div class="pen-color-row">
+                  <label>自选色<input type="color" id="customInkColor" value="#2f3330" /></label>
+                  <button id="addInkColorButton" type="button">加入色板</button>
                 </div>
-                <div class="ink-quickbar">
-                  <div class="color-swatches" id="inkColorPalette" aria-label="笔刷颜色"></div>
-                  <button class="ink-options-toggle" id="inkOptionsToggle" type="button" aria-controls="penOptions" aria-expanded="false" title="展开笔刷设置">
-                    <svg><use href="#icon-sliders"></use></svg>
-                    <span>调笔</span>
-                  </button>
-                </div>
-                <div class="pen-options" id="penOptions" hidden aria-label="手写笔设置">
-                  <div class="brush-picker" id="inkBrushPicker" role="group" aria-label="笔刷类型"></div>
-                  <label class="palette-picker">
-                    <span>套色</span>
-                    <select id="inkPaletteSelect" aria-label="选择笔刷套色">
-                      <option value="stationery">文具基础</option>
-                      <option value="morandi">莫兰迪</option>
-                      <option value="botanical">植物标本</option>
-                      <option value="showa">昭和复古</option>
-                      <option value="night">夜读墨色</option>
-                    </select>
-                  </label>
-                  <label class="custom-color" title="选择一个自定义颜色，再加入当前调色板">
-                    <span>自选色</span>
-                    <input id="customInkColor" type="color" value="#8e9a92" aria-label="选择自定义笔刷颜色" />
-                    <button id="addInkColorButton" type="button" title="把当前自选色加入笔刷色板">加入色板</button>
-                  </label>
-                  <label class="pen-size">
-                    <span>笔宽</span>
-                    <input id="inkSizeRange" type="range" min="1" max="12" step="1" value="4" />
-                  </label>
-                  <label class="pen-smoothing">
-                    <span>稳笔</span>
-                    <input id="inkSmoothingRange" type="range" min="0" max="80" step="10" value="30" aria-label="笔迹稳定程度" />
-                  </label>
-                  <label class="stylus-toggle">
-                    <input id="stylusOnlyToggle" type="checkbox" />
-                    只用手写笔
-                  </label>
-                  <div class="ink-settings-actions">
-                    <button class="tool-button" id="clearInkButton" type="button" title="清空整张手写页">
-                      <svg><use href="#icon-trash"></use></svg>
-                      <span>清空</span>
-                    </button>
-                    <button class="tool-button" id="inkFocusButton" type="button" title="展开手写画布" aria-label="展开手写画布" aria-pressed="false">
-                      <svg><use href="#icon-focus"></use></svg>
-                      <span>全屏</span>
-                    </button>
-                  </div>
-                </div>
-
+                <div id="savedInkColors" role="group" aria-label="已收藏的自选色"></div>
+                <label>稳笔
+                  <input id="inkSmoothingRange" type="range" min="0" max="80" step="10" value="30" />
+                </label>
+                <label>忽略手指触碰<input id="stylusOnlyToggle" type="checkbox" /></label>
+                <button type="button" id="inkFocusButton"><svg aria-hidden="true"><use href="#icon-focus"></use></svg>专注书写</button>
+                <button id="clearInkButton" type="button" hidden>清空旧版画布</button>
+              </div>
             </div>
           </div>
-          <div class="insert-tools">
+          <div class="insert-tools" role="group" aria-label="添加到手帐">
+            <button type="button" data-place-photo aria-label="贴一张照片" title="贴一张照片"><svg aria-hidden="true"><use href="#icon-photo"></use></svg><span>照片</span></button>
             <button type="button" data-open-mobile-panel="stickers" aria-label="贴纸与素材" title="贴纸与素材"><svg><use href="#icon-sticker"></use></svg><span>素材</span></button>
-            <button type="button" data-open-mobile-panel="templates" aria-label="内页样式" title="选择当前页面的内页样式"><svg><use href="#icon-grid"></use></svg><span>内页样式</span></button>
+            <button type="button" data-open-mobile-panel="templates" aria-label="内页样式" title="选择当前页面的内页样式"><svg><use href="#icon-grid"></use></svg><span>版式</span></button>
           </div>
         </div>
         </div>
@@ -353,6 +349,12 @@
             <span class="page-ribbon" aria-hidden="true"></span>
             <span class="brass-clip" aria-hidden="true"></span>
             <button class="daily-stamp" id="dailyStampButton" type="button" aria-label="今日印章">
+              <svg class="stamp-sprig" aria-hidden="true" viewBox="0 0 48 48">
+                <path d="M12 38C12 31 21 18 34 9M17 28C25 26 30 27 36 22M22 22C20 18 20 15 21 12"/>
+                <g fill="currentColor" stroke="none">
+                  <path d="M28 14C29 9 34 6 40 6Q39 13 28 14M22 23Q13 19 18 8Q25 12 22 23M15 31Q6 27 10 17Q17 21 15 31M19 27Q27 16 39 20Q34 27 19 27M14 32Q25 28 31 34Q21 38 14 32"/>
+                </g>
+              </svg>
               <span id="dailyStampIcon">未</span>
               <small aria-hidden="true">印章</small>
             </button>
@@ -440,15 +442,18 @@
                 <button type="button" data-sync-bullets>整理到左页</button>
               </section>
 
-              <section class="daily-prompt" id="dailyPrompt" aria-label="今日写作提示" hidden>
-                <span class="daily-prompt__label">今日提示</span>
-                <p id="dailyPromptText"></p>
+              <details class="daily-prompt" id="dailyPrompt" aria-label="今日写作提示" hidden>
+                <summary>
+                  <svg aria-hidden="true"><use href="#icon-spark"></use></svg>
+                  <span id="dailyPromptText"></span>
+                  <svg aria-hidden="true"><use href="#icon-chevron-right"></use></svg>
+                </summary>
                 <div class="daily-prompt__actions">
                   <button type="button" id="useDailyPromptButton">用这句开头</button>
                   <button type="button" id="nextDailyPromptButton"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10a8.2 8.2 0 1 0-.9 6M20 4v6h-6"/></svg>换一个</button>
                   <button type="button" id="promptSampleButton" aria-haspopup="dialog" hidden>看示范</button>
                 </div>
-              </section>
+              </details>
 
               <section class="field grow" aria-labelledby="editorLabel">
                 <span id="editorLabel">文字手帐</span>
@@ -477,13 +482,13 @@
                 </div>
               </div>
 
-              <section class="canvas-card" data-hint="选上方的钢笔，在任何一页上写写画画">
+              <section class="canvas-card" data-hint="选上方的笔，就能在两页上书写">
                 <canvas id="inkCanvas" width="900" height="1260" aria-label="手写草稿画布"></canvas>
               </section>
 
               <details class="page-extras" id="pageExtras">
                 <summary>
-                  <span>今日附页</span>
+                  <span>待办、便签与习惯</span>
                   <small>重点、便签、待办、习惯与健康</small>
                 </summary>
                 <div class="page-extras__content">
@@ -493,7 +498,7 @@
                   <span>先收下，不打断</span>
                 </div>
                 <div class="capture-input-row">
-                  <input id="fragmentInput" placeholder="临时想法、待整理片段、突然冒出的句子" />
+                  <input id="fragmentInput" placeholder="记一条灵感" />
                   <button id="addFragmentButton" type="button">贴上</button>
                 </div>
                 <ul class="fragment-list" id="fragmentList"></ul>
@@ -556,14 +561,15 @@
                   <span id="taskCount">0/0</span>
                 </div>
                 <label class="field compact-focus">
-                  <span>唯一重点</span>
+                  <span>今天的重点</span>
                   <input id="focusInput" maxlength="64" placeholder="今天最值得完成的一件事" />
                 </label>
                 <div class="task-input-row">
-                  <input id="taskInput" placeholder="写下今天最重要的一件事" />
+                  <input id="taskInput" placeholder="添加一件待办" />
                   <button id="addTaskButton" type="button">添加</button>
                 </div>
                 <ul class="task-list" id="taskList"></ul>
+                <button id="migrateTasksButton" type="button" disabled><svg aria-hidden="true"><use href="#icon-chevron-right"></use></svg>复制未完成待办到明天</button>
               </section>
 
               <section class="habit-panel health-panel wellbeing-panel" aria-label="状态与健康">
@@ -598,6 +604,10 @@
 
         </section>
         <footer class="document-footer">
+          <section class="mobile-page-switcher" aria-label="切换左右页">
+            <button type="button" class="is-active" data-mobile-page-target="write">左页</button>
+            <button type="button" data-mobile-page-target="ink">右页</button>
+          </section>
           <div class="spread-nav" aria-label="当天内页导航">
             <button type="button" id="prevSpreadButton" title="前两页" aria-label="前两页"><svg aria-hidden="true"><use href="#icon-chevron-left"></use></svg></button>
             <span class="spread-position">
@@ -608,6 +618,9 @@
             <button class="add-spread-button" type="button" id="addSpreadButton" title="在这一天后面续两页">
               <svg aria-hidden="true"><use href="#icon-plus"></use></svg>
               <strong>续页</strong>
+            </button>
+            <button type="button" id="openTasksButton" title="打开本页待办" aria-label="打开本页待办" aria-controls="pageExtras">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="m7.5 12 3 3 6-6"/></svg><span>待办</span>
             </button>
             <button type="button" id="bookmarkPageButton" class="bookmark-page-button" title="为当前内页添加书签" aria-label="为当前内页添加书签" aria-pressed="false">
               <svg aria-hidden="true"><use href="#icon-bookmark"></use></svg>
@@ -629,7 +642,7 @@
                 </dl>
                 <details class="page-history" id="pageHistory">
                   <summary><span>本页历史</span><small id="pageHistoryMeta">暂无</small></summary>
-                  <p class="page-history__note">编辑已有内容前自动留存，最多每 30 分钟一份，保留 30 天。恢复前会先留存当前内容。</p>
+                  <p class="page-history__note">自动版本每 30 分钟最多一份，保留最近 6 份、最长 30 天。手动和恢复前版本合计保留 12 份。恢复不改动未提交草稿。</p>
                   <div class="trash-list page-history__list" id="pageHistoryList"></div>
                   <button type="button" id="savePageVersionButton">手动留存当前版本</button>
                 </details>
@@ -638,7 +651,6 @@
               </div>
             </details>
             <button type="button" id="saveNowButton" title="立即保存全部改动到本机">保存</button>
-            <button type="button" id="footerTodayButton" class="today-button today-button--footer" title="回到今天" hidden>今天</button>
           </div>
         </footer>
       </main>
@@ -658,10 +670,9 @@
             <span>点选贴纸放到手帐里，精选系列可以先试贴</span>
           </div>
           <div class="cutoutActions">
-            <label class="wide-button file-button">
-              <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9.5" r="1.5"/><path d="m4 18 5-5 3 3 4.5-5 4.5 5"/></svg>
-              贴一张照片<input id="cutoutFile" type="file" accept="image/*">
-            </label>
+            <button type="button" class="wide-button" data-place-photo>
+              <svg aria-hidden="true"><use href="#icon-photo"></use></svg>贴一张照片
+            </button>
             <button type="button" class="wide-button" id="exportDayButton">
               <svg aria-hidden="true"><use href="#icon-upload"></use></svg>生成分享卡
             </button>
@@ -877,6 +888,13 @@
                 <option value="pending">有未完成的待办</option>
               </select>
             </label>
+            <label><span>内容</span>
+              <select id="reviewMediaFilter">
+                <option value="all">全部内容</option>
+                <option value="photos">有照片</option>
+                <option value="ink">有手写</option>
+              </select>
+            </label>
             <label><span>开始日期</span><input id="reviewStartDate" type="date" /></label>
             <label><span>结束日期</span><input id="reviewEndDate" type="date" /></label>
           </div>
@@ -890,12 +908,51 @@
         </section>
 
         <section class="dock-section" data-panel="open">
-          <div class="section-title">
-            <h3>设置</h3>
-            <span>一次只调整一类选项</span>
-          </div>
-          <details class="settings-group" open>
-            <summary><span>外观</span><small>封皮、纸张与桌面</small></summary>
+          <button type="button" id="settingsBooks" aria-haspopup="dialog" aria-controls="bookDialog">
+            <svg aria-hidden="true"><use href="#icon-book"></use></svg>
+            <span><small>当前手帐</small><strong id="settingsBookName">我的手帐</strong></span>
+            <span>切换</span>
+            <svg aria-hidden="true"><use href="#icon-chevron-right"></use></svg>
+          </button>
+
+          <details class="settings-group" id="backupSettings">
+            <summary><svg aria-hidden="true"><use href="#icon-download"></use></svg><span>备份与恢复</span><small id="backupSummary">本册备份</small></summary>
+            <div class="settings-group__content">
+              <button class="settings-action settings-primary" id="exportButton" type="button" aria-describedby="backupScope">
+                <svg aria-hidden="true"><use href="#icon-download"></use></svg>导出本册备份
+              </button>
+              <p class="settings-note" id="backupScope">JSON 文件包含本册的照片、手写、草稿和已导入的健康摘要，请妥善保管。</p>
+              <label class="settings-file settings-action">
+                <svg aria-hidden="true"><use href="#icon-upload"></use></svg>导入备份或旧日页
+                <input id="importInput" type="file" accept=".json,application/json" aria-label="导入备份或旧日页" aria-describedby="restoreScope" />
+              </label>
+              <p class="settings-note" id="restoreScope">恢复整本备份会替换当前手帐。要保留两本，请先到书架新建手帐。</p>
+            </div>
+          </details>
+
+          <details class="settings-group" id="pageSettings">
+            <summary><svg aria-hidden="true"><use href="#icon-pen"></use></svg><span>当前页</span><small>导出、打印与历史</small></summary>
+            <div class="settings-group__content">
+              <button class="settings-action" id="exportMarkdownButton" type="button">
+                <svg aria-hidden="true"><use href="#icon-download"></use></svg>导出当前页文字（Markdown）
+              </button>
+              <button class="settings-action" id="printDayButton" type="button">
+                <svg aria-hidden="true"><use href="#icon-print"></use></svg>打印或保存为 PDF
+              </button>
+              <div class="settings-pair">
+                <button class="settings-action" id="saveVersionButton" type="button">留存当前版本</button>
+                <button class="settings-action" id="restoreLastVersionButton" type="button">查看本页历史</button>
+              </div>
+              <p class="settings-note" id="versionCount">编辑时自动留存</p>
+              <button class="settings-action settings-delete" id="deleteCurrentPageButton" type="button">
+                <svg aria-hidden="true"><use href="#icon-trash"></use></svg>删除当前页
+              </button>
+              <p class="settings-note">删除后 30 天内，可以从「最近删除」恢复。</p>
+            </div>
+          </details>
+
+          <details class="settings-group">
+            <summary><svg aria-hidden="true"><use href="#icon-sun"></use></svg><span>外观</span><small>封面、纸张与桌面</small></summary>
             <div class="settings-group__content">
               <fieldset class="theme-presets" id="themePresetPicker">
                 <legend>整本主题</legend>
@@ -931,115 +988,64 @@
                 </select>
               </label>
               <div class="appearance-settings" aria-label="本册外观">
-            <div class="theme-preview" aria-live="polite">
-              <span class="theme-preview__book" aria-hidden="true"><i></i></span>
-              <span>
-                <strong id="themePreviewTitle">橄榄旧绿 · 白和纸</strong>
-                <small id="themePreviewMeta">晨光桌面 · 素纸页色</small>
-              </span>
-              <span class="theme-apply-state" id="themeApplyState">已应用</span>
-            </div>
-            <label class="field settings-field">
-              <span>本册封皮</span>
-              <select id="coverThemeSelect">
-                <option value="olive">橄榄旧绿</option>
-                <option value="camel">驼棕原皮</option>
-                <option value="blueblack">蓝黑</option>
-                <option value="burgundy">酒红</option>
-                <option value="natural">原色植鞣</option>
-                <option value="custom">自定义</option>
-              </select>
-            </label>
-            <label class="field settings-field">
-              <span>封皮款式</span>
-              <select id="coverStyleSelect">
-                <option value="tn">旅行者 · 松紧带</option>
-                <option value="binder">真皮活页夹 · 搭扣</option>
-              </select>
-            </label>
-            <label class="field settings-field custom-cover-field">
-              <span>自定义封皮色</span>
-              <input id="customCoverColor" type="color" value="#4f5b50" aria-label="自定义封皮颜色" />
-            </label>
-            <label class="field settings-field">
-              <span>内页纸色</span>
-              <select id="paperToneSelect">
-                <option value="washi">白和纸</option>
-                <option value="ivory">本色纸</option>
-                <option value="gray">冷灰纸</option>
-                <option value="blue">淡蓝纸</option>
-                <option value="sakura">樱粉纸</option>
-              </select>
-            </label>
-            <label class="field settings-field settings-field--wide">
-              <span>打开时的封面</span>
-              <select id="coverDisplaySelect">
-                <option value="always">每次打开都显示</option>
-                <option value="daily">每天第一次打开时显示</option>
-                <option value="never">直接进入内页</option>
-              </select>
-            </label>
-            <label class="print-toggle">
-              <input id="decorativePrintToggle" type="checkbox" checked />
-              保留内页插画印花
-            </label>
+                <div class="theme-preview" aria-live="polite">
+                  <span class="theme-preview__book" aria-hidden="true"><i></i></span>
+                  <span>
+                    <strong id="themePreviewTitle">橄榄旧绿 · 白和纸</strong>
+                    <small id="themePreviewMeta">晨光桌面 · 素纸页色</small>
+                  </span>
+                  <span class="theme-apply-state" id="themeApplyState">已应用</span>
+                </div>
+                <label class="field settings-field">
+                  <span>本册封皮</span>
+                  <select id="coverThemeSelect">
+                    <option value="olive">橄榄旧绿</option>
+                    <option value="camel">驼棕原皮</option>
+                    <option value="blueblack">蓝黑</option>
+                    <option value="burgundy">酒红</option>
+                    <option value="natural">原色植鞣</option>
+                    <option value="custom">自定义</option>
+                  </select>
+                </label>
+                <label class="field settings-field">
+                  <span>封皮款式</span>
+                  <select id="coverStyleSelect">
+                    <option value="tn">旅行者 · 松紧带</option>
+                    <option value="binder">真皮活页夹 · 搭扣</option>
+                  </select>
+                </label>
+                <label class="field settings-field custom-cover-field">
+                  <span>自定义封皮色</span>
+                  <input id="customCoverColor" type="color" value="#4f5b50" aria-label="自定义封皮颜色" />
+                </label>
+                <label class="field settings-field">
+                  <span>内页纸色</span>
+                  <select id="paperToneSelect">
+                    <option value="washi">白和纸</option>
+                    <option value="ivory">本色纸</option>
+                    <option value="gray">冷灰纸</option>
+                    <option value="blue">淡蓝纸</option>
+                    <option value="sakura">樱粉纸</option>
+                  </select>
+                </label>
+                <label class="field settings-field settings-field--wide">
+                  <span>打开时的封面</span>
+                  <select id="coverDisplaySelect">
+                    <option value="always">每次打开都显示</option>
+                    <option value="daily">每天第一次打开时显示</option>
+                    <option value="never">直接进入内页</option>
+                  </select>
+                </label>
+                <label class="print-toggle">
+                  <input id="decorativePrintToggle" type="checkbox" checked />
+                  保留内页插画印花
+                </label>
               </div>
             </div>
           </details>
 
-          <details class="settings-group plus-settings-group">
-            <summary><span>OpenPages Plus</span><small>回顾与版本</small></summary>
-            <div class="settings-group__content">
-              <section class="plus-card">
-                <div class="plus-card__heading">
-                  <div><strong>Plus 内测</strong><span>Beta 期间开放体验</span></div>
-                  <span class="plus-badge">PLUS</span>
-                </div>
-                <p>Beta 期间全部开放。本地书写、基础笔刷、健康授权和数据导出会一直免费。</p>
-                <div class="plus-feature-list">
-                  <div><span><strong>专业笔刷库</strong><small>六种笔迹，支持压感与纸感</small></span><em>已启用</em></div>
-                  <div><span><strong>七日健康回顾</strong><small>将授权范围内的趋势整理到手帐</small></span><button id="healthWeeklyReportButton" type="button">生成</button></div>
-                  <div><span><strong>页面历史版本</strong><small id="versionCount">编辑时自动留存</small></span><button id="saveVersionButton" type="button">留存</button></div>
-                </div>
-                <button class="wide-button" id="restoreLastVersionButton" type="button">查看本页历史</button>
-                <small class="plus-card__footnote">以后若推出订阅，只用于同步等持续服务，不会锁住你已经写下的内容。</small>
-              </section>
-            </div>
-          </details>
-
-          <details class="settings-group">
-            <summary><span>数据与分享</span><small>安装、备份与导出</small></summary>
-            <div class="settings-group__content settings-actions">
-            <button class="wide-button" id="installAppButton" type="button" title="装到桌面，以后像 App 一样从图标打开">
-              <svg><use href="#icon-download"></use></svg>
-              安装到当前设备
-            </button>
-            <button class="wide-button" id="copyShareLinkButton" type="button" title="复制开页的网址，发给朋友或在其他设备打开">
-              <svg><use href="#icon-check"></use></svg>
-              复制应用链接
-            </button>
-            <button class="wide-button" id="exportButton" type="button" title="备份所有日页、照片、手写和未提交的草稿" aria-label="导出本册完整备份，含草稿">
-              <svg><use href="#icon-download"></use></svg>
-              导出本册完整备份（含草稿）
-            </button>
-            <button class="wide-button" id="exportMarkdownButton" type="button" title="把当前页导出为纯文本（Markdown）">
-              <svg><use href="#icon-download"></use></svg>
-              导出当前页文字
-            </button>
-            <button class="wide-button" id="printDayButton" type="button" title="打印当前日页或另存为 PDF">
-              <svg><use href="#icon-print"></use></svg>
-              打印 / 保存为 PDF
-            </button>
-            <label class="wide-button file-button" title="完整备份将替换本册，旧日页可单独导入" aria-label="导入备份或旧日页">
-              <svg><use href="#icon-upload"></use></svg>
-              导入备份或旧日页
-              <input id="importInput" type="file" accept="application/json" />
-            </label>
-            </div>
-          </details>
-
-          <details class="settings-group">
-            <summary><span>健康与维护</span><small>授权、迁移与删除</small></summary>
+          <details class="settings-group" id="healthSettings">
+            <summary><svg aria-hidden="true"><use href="#icon-spark"></use></svg><span>健康记录</span><small>授权与七日回顾</small></summary>
             <div class="settings-group__content">
               <section class="health-connection" aria-labelledby="healthConnectionTitle">
                 <div class="health-connection__heading">
@@ -1065,70 +1071,52 @@
               </section>
               <details class="legacy-health-import">
                 <summary>从 Apple 健康 XML 恢复旧数据</summary>
-                <label class="health-import">
+                <label class="settings-file settings-action">
                   <svg><use href="#icon-upload"></use></svg>
                   <span>选择 export.xml</span>
-                  <input id="healthInput" type="file" accept=".xml,text/xml,application/xml" />
+                  <input aria-label="选择 Apple 健康 export.xml 文件" id="healthInput" type="file" accept=".xml,text/xml,application/xml" />
                 </label>
               </details>
-              <div class="settings-actions">
-                <button class="wide-button" id="migrateTasksButton" type="button">
-                  <svg><use href="#icon-check"></use></svg>
-                  复制未完成待办到明天
-                </button>
-                <button class="wide-button danger-button" id="deleteCurrentPageButton" type="button">
-                  <svg><use href="#icon-trash"></use></svg>
-                  删除当前页
-                </button>
-              </div>
-              <details class="trash-bin" id="trashBin">
-                <summary><span>最近删除</span><small id="trashMeta">空</small></summary>
-                <p class="trash-bin__note">删除的内页会在这里保留 30 天，可以恢复到原来的日期。</p>
-                <div class="trash-list" id="trashList"></div>
-              </details>
-              <p class="workflow-note" id="workflowNote">内容只保存在这台设备上；换设备前，请先导出一份完整备份。</p>
+              <button class="settings-action" id="healthWeeklyReportButton" type="button" aria-describedby="weeklyReportNote">将七日健康回顾写入当前页</button>
+              <p class="settings-note" id="weeklyReportNote">截至当前日期，近七天有健康摘要时可用。</p>
+            </div>
+          </details>
+
+          <details class="settings-group" id="deletedSettings">
+            <summary><svg aria-hidden="true"><use href="#icon-trash"></use></svg><span>最近删除</span><small id="trashMeta">空</small></summary>
+            <div class="settings-group__content" id="trashBin">
+              <p class="settings-note">删除的内页保留 30 天，恢复后会放回原来的日期。</p>
+              <div class="trash-list" id="trashList"></div>
+            </div>
+          </details>
+
+          <details class="settings-group">
+            <summary><svg aria-hidden="true"><use href="#icon-upload"></use></svg><span>安装与分享</span><small>应用链接</small></summary>
+            <div class="settings-group__content">
+              <button class="settings-action" id="installAppButton" type="button">安装到当前设备</button>
+              <button class="settings-action" id="copyShareLinkButton" type="button" aria-describedby="linkScope">复制开页网址</button>
+              <p id="linkScope" class="settings-note">链接只会打开应用，不含你的手帐内容。</p>
             </div>
           </details>
 
           <details class="settings-group about-group">
-            <summary><span>关于开页</span><small id="aboutVersion">版本</small></summary>
-            <div class="settings-group__content about-content">
-              <p>开页是一本不用注册的电子手帐。你写下的文字、照片和手写都只保存在这台设备上，不上传，也没有统计或广告代码。</p>
-              <dl class="about-facts">
-                <div><dt>版本</dt><dd id="aboutVersionValue"></dd></div>
-                <div><dt>数据</dt><dd>只在本机 · 随时可以导出本册完整备份或文字</dd></div>
-                <div><dt>开源许可</dt><dd>MIT</dd></div>
-              </dl>
-              <a class="wide-button support-primary" id="supportLink" href="#" target="_blank" rel="noopener" hidden><svg><use href="#icon-coffee"></use></svg>请作者喝杯咖啡 · 爱发电月付</a>
-              <button class="wide-button" id="openSampleButton" type="button" aria-haspopup="dialog">看看示范页</button>
-              <a class="wide-button" href="./assets/stamps/#journal" target="_blank" rel="noopener noreferrer">活动集章卡 · 看定制样张 ↗</a>
-              <a class="wide-button" href="./privacypolicy.html" target="_blank" rel="noopener">隐私说明</a>
-              <a class="wide-button" id="feedbackLink" href="#" target="_blank" rel="noopener" hidden>意见反馈</a>
+            <summary><svg aria-hidden="true"><use href="#icon-book"></use></svg><span>关于开页</span><small id="aboutVersion">版本</small></summary>
+            <div class="settings-group__content">
+              <button class="settings-action" id="openSampleButton" type="button" aria-haspopup="dialog">看看示范页</button>
+              <a class="settings-action" href="./privacypolicy.html" target="_blank" rel="noopener">隐私说明 ↗</a>
+              <a class="settings-action" id="feedbackLink" href="#" target="_blank" rel="noopener" hidden>意见反馈 ↗</a>
+              <a class="settings-action" href="./assets/stamps/#journal" target="_blank" rel="noopener noreferrer">活动集章卡 · 看定制样张 ↗</a>
+              <p class="settings-note">OpenPages Plus 内测期间，六种笔刷、页面历史和七日健康回顾均可免费使用。</p>
+              <a class="settings-action" id="supportLink" href="#" target="_blank" rel="noopener" hidden><svg aria-hidden="true"><use href="#icon-coffee"></use></svg>支持开页 · 爱发电按月支持 ↗</a>
+              <p class="settings-note">OpenPages <span id="aboutVersionValue"></span> · MIT 开源许可</p>
             </div>
           </details>
+          <p class="settings-note" id="workflowNote">内容保存在本机。换设备或清理浏览器前，请先导出本册备份。</p>
         </section>
       </aside>
     </div>
 
-    <section class="mobile-dock" aria-label="文具抽屉">
-      <button type="button" data-open-mobile-panel="stickers">
-        <svg><use href="#icon-sticker"></use></svg>
-        <span>素材</span>
-      </button>
-      <button type="button" data-open-mobile-panel="templates">
-        <svg><use href="#icon-grid"></use></svg>
-        <span>加页</span>
-      </button>
-      <button type="button" data-open-mobile-panel="review" aria-keyshortcuts="Control+k Meta+k">
-        <svg><use href="#icon-search"></use></svg>
-        <span>回看</span>
-      </button>
-      <button type="button" data-open-mobile-panel="open">
-        <svg><use href="#icon-sun"></use></svg>
-        <span>设置</span>
-      </button>
-    </section>
-
+    <input id="cutoutFile" type="file" accept="image/*" hidden>
     <button type="button" id="sidebarScrim" class="sidebar-scrim" aria-label="关闭手帐侧栏" hidden></button>
 
     <template id="samplePaper">
@@ -1207,34 +1195,60 @@
 
     <script src="./generated/runtime-bridge-v2.js?v=20260715-studio23-final" defer></script>
     <script src="./packs.js?v=20261212-journal3" defer></script>
-    <script src="./assets/journal/scheduler.js?v=20261214-journal" defer></script>
-    <script src="./assets/journal/catalog.js?v=20261214-journal" defer></script>
-    <script src="./assets/journal/pages.js?v=20261214-journal" defer></script>
-    <script src="./assets/journal/media.js?v=20261214-journal" defer></script>
-    <script src="./assets/journal/storage.js?v=20261214-journal" defer></script>
-    <script src="./assets/journal/book.js?v=20261214-journal" defer></script>
-    <script src="./assets/journal/calendar.js?v=20261214-journal" defer></script>
-    <script src="./assets/journal/editor.js?v=20261214-journal" defer></script>
-    <script src="./assets/journal/collections.js?v=20261214-journal" defer></script>
-    <script src="./assets/journal/review.js?v=20261214-journal" defer></script>
-    <script src="./assets/journal/history.js?v=20261214-journal" defer></script>
-    <script src="./assets/journal/health.js?v=20261214-journal" defer></script>
-    <script src="./assets/journal/stickers.js?v=20261214-journal" defer></script>
-    <script src="./assets/journal/stationery.js?v=20261214-journal" defer></script>
-    <script src="./assets/journal/marks.js?v=20261214-journal" defer></script>
-    <script src="./assets/journal/ink.js?v=20261214-journal" defer></script>
-    <script src="./assets/journal/sharing.js?v=20261214-journal" defer></script>
-    <script src="./assets/journal/backup.js?v=20261214-journal" defer></script>
-    <script src="./assets/journal/appearance.js?v=20261214-journal" defer></script>
-    <script src="./assets/journal/workspace.js?v=20261214-journal" defer></script>
-    <script src="./assets/journal/session.js?v=20261214-journal" defer></script>
-    <script src="./app.js?v=20261214-journal" defer></script>
-    <dialog id="privacyShade"><form method="dialog"><button>开页 · 轻点揭开隐私帘</button></form></dialog>
-    <dialog class="notepaper" id="bookDialog">
-      <h2>我的书架</h2><p id="bookHint">每本分开保存，备份时只导出当前这一本。</p>
-      <div id="bookChoices"></div>
-      <form id="createBook"><input id="newBookName" aria-label="新手帐名称" maxlength="24" placeholder="给新手帐取个名字" required><button>新建</button></form>
-      <form method="dialog"><button>返回</button></form>
+    <script src="./assets/journal/scheduler.js?v=20261214-ready" defer></script>
+    <script src="./assets/journal/catalog.js?v=20261214-ready" defer></script>
+    <script src="./assets/journal/pages.js?v=20261214-ready" defer></script>
+    <script src="./assets/journal/media.js?v=20261214-ready" defer></script>
+    <script src="./assets/journal/storage.js?v=20261214-ready" defer></script>
+    <script src="./assets/journal/book.js?v=20261214-ready" defer></script>
+    <script src="./assets/journal/calendar.js?v=20261214-ready" defer></script>
+    <script src="./assets/journal/editor.js?v=20261214-ready" defer></script>
+    <script src="./assets/journal/collections.js?v=20261214-ready" defer></script>
+    <script src="./assets/journal/review.js?v=20261214-ready" defer></script>
+    <script src="./assets/journal/history.js?v=20261214-ready" defer></script>
+    <script src="./assets/journal/health.js?v=20261214-ready" defer></script>
+    <script src="./assets/journal/stickers.js?v=20261214-ready" defer></script>
+    <script src="./assets/journal/stationery.js?v=20261214-ready" defer></script>
+    <script src="./assets/journal/marks.js?v=20261214-ready" defer></script>
+    <script src="./assets/journal/ink.js?v=20261214-ready" defer></script>
+    <script src="./assets/journal/sharing.js?v=20261214-ready" defer></script>
+    <script src="./assets/journal/backup.js?v=20261214-ready" defer></script>
+    <script src="./assets/journal/appearance.js?v=20261214-ready" defer></script>
+    <script src="./assets/journal/notebooks.js?v=20261214-ready" defer></script>
+    <script src="./assets/journal/workspace.js?v=20261214-ready" defer></script>
+    <script src="./assets/journal/session.js?v=20261214-ready" defer></script>
+    <script src="./app.js?v=20261214-ready" defer></script>
+    <dialog id="privacyShade" aria-labelledby="shadeTitle">
+      <form method="dialog">
+        <div class="shade-book" aria-hidden="true">
+          <svg viewBox="0 0 48 64" fill="none">
+            <path d="M15 57Q19 33 32 13M21 40Q21 33 15 26M23 35Q31 29 35 30"/>
+            <path d="M32 14Q29 6 39 2Q40 10 32 14ZM25 26Q17 22 20 12Q27 16 25 26ZM22 36Q28 29 39 31Q33 38 22 36ZM18 47Q15 38 6 37Q8 45 18 47ZM18 49Q24 42 34 44Q28 51 18 49ZM14 25Q10 24 10 19Q15 20 14 25Z"/>
+          </svg>
+          <i></i>
+        </div>
+        <h2 id="shadeTitle">手帐已遮住</h2>
+        <button autofocus>继续书写<svg aria-hidden="true"><use href="#icon-chevron-right"></use></svg></button>
+      </form>
+    </dialog>
+    <dialog class="notepaper" id="bookDialog" aria-labelledby="shelfTitle" aria-describedby="shelfScope">
+      <form method="dialog" class="shelf-header">
+        <h2 id="shelfTitle">我的书架</h2>
+        <button autofocus>返回</button>
+      </form>
+      <p id="shelfScope">每本手帐独立保存。导出备份时只包含当前这一本。</p>
+      <div id="bookChoices" role="group" aria-label="切换手帐"></div>
+      <form id="createBook">
+        <div class="shelf-row">
+          <label for="newBookName" id="bookNameLabel">新手帐名称</label>
+          <button id="renameBook" type="button" hidden>修改本册名称</button>
+        </div>
+        <div class="shelf-row">
+          <input id="newBookName" type="text" aria-describedby="bookHint" maxlength="24" autocomplete="off" enterkeyhint="done" placeholder="给手帐取个名字" required />
+          <button id="saveBookName" type="submit">新建</button>
+        </div>
+        <p id="bookHint" role="status" aria-live="polite"></p>
+      </form>
     </dialog>
     <dialog class="notepaper" id="guideDialog" aria-labelledby="guideTitle">
       <form method="dialog" class="guide-head">
@@ -1259,6 +1273,7 @@
     <dialog class="notepaper" id="shareDialog" aria-labelledby="shareDialogTitle">
       <h2 id="shareDialogTitle">分享卡预览</h2>
       <p id="cardSummary" role="status"></p>
+      <label id="cardContentOption" hidden>卡片内容<select id="cardContent" aria-label="卡片内容"></select></label>
       <label id="cardArtOption" hidden><input type="checkbox" id="cardShowArt" checked>带上装饰贴纸</label>
       <p id="cardCopyStatus" role="status" hidden></p>
       <canvas id="shareCanvas" width="1080" height="1440" role="img" aria-label="即将保存的分享卡" aria-describedby="cardSummary"></canvas>

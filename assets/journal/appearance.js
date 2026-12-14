@@ -16,7 +16,6 @@ const journalAppearance = (() => {
     elements.paperToneSelect.value = state.paperTone || "washi";
     elements.decorativePrintToggle.checked = state.decorativePrints !== false;
     if (elements.coverDisplaySelect) elements.coverDisplaySelect.value = state.coverDisplay || "always";
-    elements.inkSizeRange.value = String(state.inkSize);
     elements.inkSmoothingRange.value = String(state.inkSmoothing ?? 30);
     elements.inkPaletteSelect.value = state.inkPalette || "stationery";
     $$("[data-page-style]").forEach((button) => {
@@ -24,8 +23,7 @@ const journalAppearance = (() => {
     });
     renderThemePreview();
     renderThemePresets();
-    journalInk.renderInkPalette();
-    journalInk.renderInkBrushes();
+    markTools.syncPalette();
     journalHealth.renderHealthConnection();
   }
 

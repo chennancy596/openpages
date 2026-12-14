@@ -141,6 +141,10 @@ const journalStickers = (() => {
       openPackDialog(item.pack);
       return;
     }
+    // The drawer makes the entire desk inert. Return to it before showing
+    // the handles so a placed sticker can move immediately on every device.
+    if (elements.rightDock.classList.contains("is-open") && elements.rightDock.dataset.mobilePanel === "stickers") closeMobilePanel();
+    if (activeTool !== "type") setTool("type");
     const preset = item ? { text: item.label, className: `pack-sticker pack-${item.pack}` } : STICKERS[type] || STICKERS["note-butter"];
     const automatic = !Number.isFinite(x) || !Number.isFinite(y);
     const sticker = {
@@ -344,8 +348,41 @@ const journalStickers = (() => {
     notify("贴纸上的字已更新");
   }
 
+  // Both file pickers and editor paste use the same placement and save path.
+  async function placePhoto(file) {
+    const destination = pageHistoryKey();
+    const stickers = currentEntry().stickers;
+    const side = elements.journalSpread.dataset.mobilePage;
+    let photo;
+    try {
+      photo = await compressPhoto(file, true);
+    } catch {
+      return notify("无法读取照片，请换一张试试");
+    }
+    if (destination !== pageHistoryKey() || currentEntry().stickers !== stickers ||
+        side !== elements.journalSpread.dataset.mobilePage || elements.body.dataset.book !== "open") {
+      return notify("已换页，请在目标页重新选择照片");
+    }
+    addSticker("photo", undefined, undefined, photo);
+  }
+
   function bindStickerControls() {
+    const picker = $("#cutoutFile");
+    for (const button of $$("[data-place-photo]")) {
+      button.addEventListener("click", () => picker.click());
+    }
+    bindFileInput(picker, placePhoto);
+    elements.journalEditor.addEventListener("paste", event => {
+      const clipboard = event.clipboardData;
+      if (!clipboard || clipboard.getData("text/plain")) return;
+      const files = [...clipboard.files];
+      if (!files.some(file => file.type.startsWith("image/"))) return;
+      event.preventDefault();
+      if (files.length > 1) return notify("请一次粘贴一张照片，或用图文拼贴页批量添加");
+      placePhoto(files[0]);
+    });
     elements.deleteStickerButton.addEventListener("click", deleteSelectedSticker);
+    const transferType = "application/x-openpages-sticker";
     const stickerSamples = $$(".sticker-sample");
     stickerSamples.forEach((sample) => {
       sample.dataset.stickerCategory = sample.classList.contains("tape")
@@ -354,12 +391,9 @@ const journalStickers = (() => {
           ? "art"
           : "paper";
       sample.addEventListener("dragstart", (event) => {
-        event.dataTransfer.setData("text/plain", sample.dataset.sticker);
+        event.dataTransfer.setData(transferType, sample.dataset.sticker);
       });
-      sample.addEventListener("click", () => {
-        addSticker(sample.dataset.sticker);
-        if (window.matchMedia("(max-width: 1100px)").matches) closeMobilePanel();
-      });
+      sample.addEventListener("click", () => addSticker(sample.dataset.sticker));
     });
     elements.stickerCategoryTabs?.addEventListener("click", (event) => {
       const button = event.target.closest("[data-sticker-filter]");
@@ -381,13 +415,22 @@ const journalStickers = (() => {
       elements.rightDock.scrollTop = 0;
     });
 
-    elements.journalSpread.addEventListener("dragover", (event) => event.preventDefault());
-    elements.journalSpread.addEventListener("drop", (event) => {
+    // Dragging from the drawer crosses its backdrop. Ignore ordinary text
+    // drops so the browser can still move a selected word in the editor.
+    for (const target of [elements.dockOverlay, elements.journalSpread]) {
+      target.addEventListener("dragover", event => {
+        if (event.dataTransfer.types.includes(transferType)) event.preventDefault();
+      });
+      target.addEventListener("drop", dropSticker);
+    }
+    function dropSticker(event) {
+      const type = event.dataTransfer.getData(transferType);
+      if (!Object.hasOwn(STICKERS, type)) return;
       event.preventDefault();
-      const type = event.dataTransfer.getData("text/plain");
       const rect = elements.journalSpread.getBoundingClientRect();
+      if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) return;
       addSticker(type, event.clientX - rect.left - 36, event.clientY - rect.top - 18);
-    });
+    }
 
     window.addEventListener("pointermove", moveSticker);
     window.addEventListener("pointerup", endStickerMove);

@@ -15,7 +15,7 @@ function bindControls() {
   journalStickers.bindStickerControls();
   bindShortcuts();
   bindPanelControls();
-  journalInk.bindInkControls();
+  markTools.bindOptions();
   bindStorageEvents();
   bindPackEvents();
   bindSegmentPills();
@@ -30,7 +30,6 @@ async function startApp() {
   syncUnlockedPacks();
   bindControls();
   setTool("type");
-  journalInk.setupCanvas();
   loadEntryIntoForm();
   renderPackShelf();
   renderRibbon();
@@ -57,4 +56,4 @@ function startBackgroundTasks() {
   }
 }
 
-startApp();
+journalStartup(startApp);

@@ -1,10 +1,20 @@
-function downloadJson(payload, filename) {
-  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+function downloadFile(content, filename, type) {
   const link = document.createElement("a");
-  link.href = URL.createObjectURL(blob);
+  const url = URL.createObjectURL(new Blob([content], { type }));
+  link.href = url;
   link.download = filename;
-  link.click();
-  URL.revokeObjectURL(link.href);
+  document.body.append(link);
+  try {
+    link.click();
+  } finally {
+    link.remove();
+    // Let the browser start reading the blob before releasing it.
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+}
+
+function downloadJson(payload, filename) {
+  downloadFile(JSON.stringify(payload, null, 2), filename, "application/json");
 }
 
 // CSS decorations use a local sprite (scripts/build-card-stickers.cjs).
@@ -13,6 +23,7 @@ const journalSharing = (() => {
   function cardDecorations(stickers) {
     const types = Object.keys(STICKERS);
     return stickers.flatMap(sticker => {
+      if (sticker.type === "photo") return [];
       const cell = types.indexOf(sticker.type);
       if (cell >= 0) return [{ cell, rotate: sticker.rotate }];
       const item = packItem(sticker.type);
@@ -89,101 +100,164 @@ const journalSharing = (() => {
     });
   }
 
-  async function exportCurrentDay() {
-    syncEntryFromForm();
-    const entry = capturePageGroup(currentEntry());
-    const key = state.selectedDate;
-    const canvas = $("#shareCanvas"), ctx = canvas.getContext("2d");
-    const photo = entry.stickers.find(item => item.type === "photo")?.photo || entry.photos[0]?.src;
-    const text = entry.text || [...moduleTexts(entry.week), ...moduleTexts(entry.modules), entry.focus].filter(Boolean).join("\n");
-    const marks = entry.marks?.left?.length ? entry.marks.left : entry.marks?.right || [];
-    const decorations = cardDecorations(entry.stickers);
-    const dialog = $("#shareDialog"), option = $("#cardShowArt"), save = $("#saveCard");
-    const summary = $("#cardSummary");
-    const art = await loadCardArt(decorations);
-    let image;
-    if (/^data:image\/(jpeg|png|webp|gif);base64,/.test(photo)) {
-      image = new Image();
-      image.src = photo;
-      try { await image.decode(); } catch { image = null; }
-    }
-
-    function paint() {
-      const included = option.checked ? art : [];
-      const bottom = included.length ? 1050 : 1240;
-      ctx.fillStyle = "#faf7ed";
-      ctx.fillRect(0, 0, 1080, 1440);
-      ctx.fillStyle = "#d7cebc";
-      for (let y = 50; y < 1420; y += 36) for (let x = 50; x < 1050; x += 36) ctx.fillRect(x, y, 2, 2);
-      ctx.fillStyle = "#344b3f";
-      ctx.font = "48px Baskerville,serif";
-      ctx.fillText("开页    OpenPages", 90, 1340);
-      ctx.font = "bold 66px 'Songti SC',serif";
-      ctx.fillText(entry.title || key, 90, 165, 895);
-      let y = 288;
-      const parts = ["标题"];
-      if (image) {
-        const maxHeight = text ? (included.length ? 455 : 625) : bottom - 255;
-        const scale = Math.min(900 / image.width, maxHeight / image.height);
-        ctx.drawImage(image, (1080 - image.width * scale) / 2, 230, image.width * scale, image.height * scale);
-        y += image.height * scale + 45;
-        parts.push("首张照片");
-      }
-      if (text) {
-        parts.push("文字摘录");
-        ctx.font = "47px 'Kaiti SC',serif";
-        let line = "";
-        for (const ch of text) {
-          if (ch === "\n" || ctx.measureText(line + ch).width > 895) {
-            if (y + 82 > bottom) {
-              line = [...line].slice(0, -1).join("") + "…";
-              break;
-            }
-            ctx.fillText(line, 90, y);
-            line = "";
-            y += 82;
-          }
-          if (ch !== "\n") line += ch;
-        }
-        ctx.fillText(line, 90, y);
-      } else if (!image && marks.length) {
-        drawCardInk(ctx, marks, bottom);
-        parts.push(entry.marks.left?.length ? "左页手写" : "右页手写");
-      }
-      drawCardArt(ctx, included, parts.length === 1);
-      if (included.length) parts.push(included.length + " 枚贴纸");
-      const empty = parts.length === 1 && (!entry.title || isDefaultDayTitle(entry.title));
-      const missed = (photo && !image) || art.length < decorations.length;
-      summary.textContent = empty
-        ? (art.length ? "勾选贴纸后即可保存这张卡片。" : "这页还没有可摘录的内容。可加入正文、照片、手写或装饰贴纸。")
-        : parts.join(" · ") + "。只保存下图，请先检查隐私。";
-      if (missed) summary.textContent += " 部分图片未能载入，请重试。";
-      save.hidden = empty;
-      if (empty) save.removeAttribute("href");
-      else save.href = canvas.toDataURL("image/png");
-    }
-
-    $("#cardArtOption").hidden = !art.length;
-    option.checked = true;
-    option.onchange = paint;
-    dialog.onclose = () => { option.onchange = null; };
-    save.download = "OpenPages-" + key + ".png";
-    $("#cardCopyStatus").hidden = true;
-    paint();
-    if (!dialog.open) dialog.showModal();
+  // Project only the current spread. Do not copy history, unfinished fields,
+  // filenames or private ticket data to the preview.
+  function cardChoices(entry) {
+    const text = entry.text.trim();
+    const photos = [...new Set([
+      ...entry.stickers.filter(item => item.type === "photo").map(item => item.photo),
+      ...entry.photos.map(item => item.src),
+    ].filter(Boolean))];
+    const choices = [];
+    photos.forEach((image, index) => {
+      const label = photos.length > 1 ? `照片 ${index + 1} / ${photos.length}` : "照片";
+      if (text) choices.push({ label: label + " 和正文", image, text });
+      choices.push({ label, image });
+    });
+    if (text) choices.push({ label: "正文", text });
+    const { marks } = entry;
+    const right = Array.isArray(marks) ? marks : marks?.right;
+    if (marks?.left?.length) choices.push({ label: "左页手写", marks: marks.left });
+    if (right?.length) choices.push({ label: "右页手写", marks: right });
+    if (entry.strokes?.length || entry.ink) choices.push({ label: "手写画布", image: entry.strokes?.length ? elements.inkCanvas : entry.ink });
+    const notes = [...moduleTexts(entry.week), ...moduleTexts(entry.modules), entry.focus].filter(Boolean);
+    if (notes.length) choices.push({ label: "内页记录", text: notes.join("\n") });
+    if (!choices.length) choices.push({ label: "" });
+    return choices;
   }
 
+  async function cardImage(source) {
+    if (!source || typeof source !== "string") return source;
+    if (!/^data:image\/(jpeg|png|webp|gif);base64,/.test(source)) return null;
+    const image = new Image();
+    image.src = source;
+    try { await image.decode(); } catch { return null; }
+    return image;
+  }
 
-  function downloadText(content, filename, type = "text/plain;charset=utf-8") {
-    const blob = new Blob([content], { type });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = filename;
-    document.body.append(anchor);
-    anchor.click();
-    anchor.remove();
-    URL.revokeObjectURL(url);
+  // Never split an emoji or an accented character between lines.
+  function drawExcerpt(ctx, text, y, bottom) {
+    ctx.font = "47px 'Kaiti SC',serif";
+    const clusters = typeof Intl.Segmenter === "function"
+      ? new Intl.Segmenter("zh", { granularity: "grapheme" }).segment(text) : text;
+    let line = [];
+    for (const segment of clusters) {
+      const ch = segment.segment ?? segment;
+      if (ch === "\n" || ctx.measureText(line.join("") + ch).width > 895) {
+        if (y + 82 > bottom) {
+          while (line.length && ctx.measureText(line.join("") + "…").width > 895) line.pop();
+          ctx.fillText(line.join("") + "…", 90, y);
+          return true;
+        }
+        ctx.fillText(line.join(""), 90, y);
+        line = [];
+        y += 82;
+      }
+      if (ch !== "\n") line.push(ch);
+    }
+    ctx.fillText(line.join(""), 90, y);
+    return false;
+  }
+
+  function drawCard(ctx, title, choice, image, art) {
+    const bottom = art.length ? 1050 : 1240;
+    ctx.fillStyle = "#faf7ed";
+    ctx.fillRect(0, 0, 1080, 1440);
+    ctx.fillStyle = "#d7cebc";
+    for (let y = 50; y < 1420; y += 36) for (let x = 50; x < 1050; x += 36) ctx.fillRect(x, y, 2, 2);
+    ctx.fillStyle = "#344b3f";
+    ctx.font = "48px Baskerville,serif";
+    ctx.fillText("开页    OpenPages", 90, 1340);
+    ctx.font = "bold 66px 'Songti SC',serif";
+    ctx.fillText(title, 90, 165, 895);
+    let y = 288;
+    if (image) {
+      const maxHeight = choice.text ? (art.length ? 455 : 625) : bottom - 255;
+      const scale = Math.min(900 / image.width, maxHeight / image.height);
+      ctx.drawImage(image, (1080 - image.width * scale) / 2, 230, image.width * scale, image.height * scale);
+      y += image.height * scale + 45;
+    }
+    if (choice.marks) drawCardInk(ctx, choice.marks, bottom);
+    drawCardArt(ctx, art, !choice.label);
+    return choice.text && drawExcerpt(ctx, choice.text, y, bottom);
+  }
+
+  function exportCurrentDay() {
+    settlePageTurn();
+    syncEntryFromForm();
+    const entry = currentEntry();
+    const key = state.selectedDate;
+    const title = entry.title || key;
+    const choices = cardChoices(entry);
+    const decorations = cardDecorations(entry.stickers);
+    const art = loadCardArt(decorations).catch(() => []);
+    const canvas = $("#shareCanvas"), ctx = canvas.getContext("2d");
+    if (!ctx) return notify("暂时无法生成分享卡，请导出当前页文字或备份");
+    const dialog = $("#shareDialog"), option = $("#cardShowArt"), save = $("#saveCard");
+    const summary = $("#cardSummary"), content = $("#cardContent");
+    let revision = 0;
+    let url;
+    function discard() {
+      revision++;
+      if (url) URL.revokeObjectURL(url);
+      url = null;
+      save.hidden = true;
+      save.removeAttribute("href");
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+
+    async function paint() {
+      discard();
+      const request = revision;
+      const choice = choices[content.selectedIndex];
+      summary.textContent = "正在生成预览…";
+      try {
+        const [image, included] = await Promise.all([cardImage(choice.image), option.checked ? art : []]);
+        // The selection may have changed while a large photograph was decoding.
+        if (request !== revision || !dialog.open) return;
+        if (choice.image && !image) {
+          summary.textContent = "图片未能载入，请换一项或重新打开分享卡。";
+          return;
+        }
+        const truncated = drawCard(ctx, title, choice, image, included);
+        const parts = ["标题", choice.label, included.length && included.length + " 枚贴纸"].filter(Boolean);
+        const empty = parts.length === 1 && (!entry.title || isDefaultDayTitle(title));
+        const missed = option.checked && included.length < decorations.length;
+        summary.textContent = empty
+          ? (decorations.length && !option.checked ? "勾选贴纸后即可保存这张卡片。" : "这页还没有可摘录的内容。可加入正文、照片、手写或装饰贴纸。")
+          : parts.join(" · ") + "。" + (truncated ? "文字仅显示开头，导出全文请用「导出当前页文字」。" : "仅保存下图，请检查隐私。");
+        if (missed) summary.textContent += " 部分贴纸未能载入，请重试。";
+        if (empty) return;
+        canvas.toBlob(blob => {
+          if (request !== revision || !dialog.open) return;
+          if (!blob) {
+            summary.textContent = "图片生成失败，请重试。";
+            return;
+          }
+          url = URL.createObjectURL(blob);
+          save.href = url;
+          save.hidden = false;
+        }, "image/png");
+      } catch {
+        if (request === revision) summary.textContent = "图片生成失败，请重试。";
+      }
+    }
+
+    content.replaceChildren(...choices.map(({ label }, index) => new Option(label, String(index))));
+    $("#cardContentOption").hidden = choices.length === 1;
+    $("#cardArtOption").hidden = !decorations.length;
+    option.checked = true;
+    content.selectedIndex = 0;
+    option.onchange = content.onchange = paint;
+    dialog.onclose = () => {
+      discard();
+      option.onchange = content.onchange = dialog.onclose = null;
+      content.replaceChildren();
+    };
+    save.download = "OpenPages-" + key + ".png";
+    $("#cardCopyStatus").hidden = true;
+    if (!dialog.open) dialog.showModal();
+    paint();
   }
 
   function exportCurrentDayMarkdown() {
@@ -212,9 +286,10 @@ const journalSharing = (() => {
       });
       lines.push("");
     }
-    if (entry.tasks.length) {
+    const tasks = entry.tasks.filter(isUserTask);
+    if (tasks.length) {
       lines.push("## 待办", "");
-      entry.tasks.forEach((task) => lines.push(`- [${task.done ? "x" : " "}] ${task.text}`));
+      tasks.forEach((task) => lines.push(`- [${task.done ? "x" : " "}] ${task.text}`));
       lines.push("");
     }
     if (entry.fragments.length) {
@@ -223,9 +298,9 @@ const journalSharing = (() => {
     if (entry.photos.length) {
       lines.push("## 图片旁白", "", ...entry.photos.map((photo) => `- ${photo.caption || photo.name || "未命名图片"}`), "");
     }
-    lines.push("---", "由开页导出。照片和手写在完整备份里。", "");
-    downloadText(lines.join("\n"), `openpages-${state.selectedDate}.md`, "text/markdown;charset=utf-8");
-    notify("已导出当前页文字");
+    lines.push("---", "仅导出当前页文字。照片、手写和未提交的草稿请另存整本备份。", "");
+    downloadFile(lines.join("\n"), `openpages-${state.selectedDate}.md`, "text/markdown;charset=utf-8");
+    notify("已导出本页文字，不含照片、手写和未提交的草稿");
   }
 
   function printCurrentDay() {
@@ -244,17 +319,22 @@ const journalSharing = (() => {
       ? window.location.origin + window.location.pathname
       : "https://chennancy596.github.io/openpages/";
     const card = event?.currentTarget?.id === "cardSiteLink";
+    const dialog = card && $("#shareDialog");
+    const session = dialog?.onclose;
+    const cancelled = () => card && (dialog.open === false || session !== dialog.onclose);
     let copied = false;
     try {
       await navigator.clipboard.writeText(url);
       copied = true;
     } catch {
+      if (cancelled()) return;
       const input = document.createElement("input");
       input.value = url;
       input.readOnly = true;
       input.style.position = "fixed";
       input.style.opacity = "0";
-      (card ? $("#shareDialog") : document.body).append(input);
+      const focus = document.activeElement;
+      (dialog || document.body).append(input);
       try {
         input.select();
         copied = document.execCommand("copy");
@@ -262,10 +342,16 @@ const journalSharing = (() => {
         // The address will be shown for manual copying.
       } finally {
         input.remove();
+        focus?.focus?.({ preventScroll: true });
       }
     }
+    if (cancelled()) return;
     const message = copied ? "已复制开页网址，不含日记内容" : "请手动复制 " + url;
-    if (!card) return notify(message);
+    if (!card) {
+      if (copied) notify(message);
+      else window.prompt("请选择并复制开页网址，不含手帐内容", url);
+      return;
+    }
     const status = $("#cardCopyStatus");
     status.textContent = message;
     status.hidden = false;

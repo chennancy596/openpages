@@ -252,3 +252,113 @@ test("autosave synchronizes changed dates without resnapshotting unrelated media
     flushState() && original === other.pageGroups[0];
   `), true);
 });
+
+test("missing strokes in a readable database still protect the original reference", async () => {
+  const { run, storage, nodes } = app();
+  storage.value = JSON.stringify({ version: 1, selectedDate: "2026-09-05", entries: { "2026-09-05": { strokes: "opmedia:v1:ink" } } });
+  const before = storage.value;
+  await run(`
+    globalThis.window = { setTimeout() {} };
+    globalThis.navigator = {};
+    openMediaDb = async () => ({});
+    mediaTransaction = async () => {};
+    state = loadState();
+    hydrateStoredMedia();
+  `);
+  assert.equal(run("currentEntry().strokes.length"), 0);
+  assert.equal(run('currentEntry().text="书写中"; persistState(); flushState()'), false);
+  assert.equal(storage.value, before);
+  assert.equal(nodes.get("#saveState").dataset.state, "error");
+});
+
+test("a delayed media failure cannot invalidate a later successful save without that photo", async () => {
+  const { run, nodes, storage } = app();
+  run(`
+    mediaStoreAvailable = true;
+    let fail;
+    mediaTransaction = () => new Promise((resolve,reject) => { fail = reject; });
+    currentEntry().photos = [{src:"data:image/png;base64," + "A".repeat(3000)}];
+    flushState();
+    currentEntry().photos = [];
+    currentEntry().text = "已移除图片";
+    flushState();
+    fail(Error("写入中断"));
+  `);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(run("hasPendingChanges"), false);
+  assert.equal(nodes.get("#saveState").dataset.state, "saved");
+  assert.match(storage.value, /已移除图片/);
+});
+
+test("a pending media value stays identical to the strokes that produced its content ID", () => {
+  const { run } = app();
+  const equal = run(`
+    mediaStoreAvailable = true;
+    const strokes = [{points:["x".repeat(2600)]}];
+    const [[id, snapshot]] = serializeStateForStorage({strokes}).pending;
+    strokes.push({points:["another line"]});
+    hashMediaValue(JSON.stringify(snapshot)) === id;
+  `);
+  assert.equal(equal, true);
+});
+
+test("the import and autosave queues share a pending image write until the transaction completes", async () => {
+  const { run } = app();
+  const batch = run(`
+    let transactions = 0, finish;
+    mediaTransaction = (mode, work) => new Promise(resolve => {
+      transactions++;
+      work({ put() {} });
+      finish = resolve;
+    });
+    const pending = new Map([["photo-id", "photo-bytes"]]);
+    Promise.all([storeMediaBatch(pending), storeMediaBatch(pending)]);
+  `);
+  assert.equal(run("transactions"), 1);
+  assert.equal(run("persistedMediaIds.has('photo-id')"), false);
+  run("finish()");
+  await batch;
+  assert.equal(run("persistedMediaIds.has('photo-id')"), true);
+  assert.equal(run("mediaWritesInFlight.size"), 0);
+});
+
+test("cleanup retires only dropped media and rechecks the book after queuing", () => {
+  const { run, storage, timers } = app();
+  run(`
+    mediaStoreAvailable = true;
+    let removed = [];
+    mediaTransaction = async (mode, work) => work({ delete: id => removed.push(id) });
+    storedMediaRefs = new Set(["removed","used"]);
+    recordMediaCommit(new Set(["used"]));
+  `);
+  const cleanup = [...timers.values()].at(-1);
+  storage.value = "replacement written by another tab";
+  cleanup();
+  assert.equal(run("removed.length"), 0);
+  storage.value = null;
+  run("scheduleMediaCleanup()");
+  [...timers.values()].at(-1)();
+  assert.equal(run('removed.join(",")'), "removed");
+});
+
+test("cleared or unreadable storage cannot be silently replaced by a stale window", () => {
+  const { run, storage } = app();
+  for (const changed of ["{", null]) {
+    run('currentEntry().text="原稿"; flushState()');
+    const saved = storage.value;
+    storage.value = changed;
+    assert.equal(run("flushState()"), false);
+    assert.equal(storage.value, changed);
+    storage.value = saved;
+  }
+});
+
+test("a failed emergency copy cannot allow the next write to erase an unreadable original", () => {
+  const { run, storage } = app();
+  storage.value = "{unreadable";
+  storage.fail = true;
+  run('state = loadState(); currentEntry().text="新字"; persistState()');
+  storage.fail = false;
+  assert.equal(run("flushState()"), false);
+  assert.equal(storage.value, "{unreadable");
+});

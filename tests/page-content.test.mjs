@@ -58,8 +58,8 @@ test("the daily prompt is fixed for a date and changes on request", () => {
 test("moving open tasks to tomorrow skips the placeholder tasks every page starts with", () => {
   const run = app();
   const moved = run(`
-    elements.workflowNote = {};
-    renderFragments = renderCalendar = persistState = notify = () => {};
+    elements.workflowNote = { textContent: "设备备份提示" };
+    renderCalendar = scheduleStateWrite = notify = () => {};
     state.selectedDate = "2026-10-16";
     state.entries["2026-10-16"] = createEntry("2026-10-16");
     currentEntry().tasks.push({ id: "real", text: "还书", done: false });
@@ -174,8 +174,8 @@ test("layout undo cannot remove edits made while the toast is still visible", ()
 test("repeating migration adds tasks once and never writes into tomorrow's weekly plan", () => {
   const run = app();
   assert.equal(run(`
-    elements.workflowNote = {};
-    renderFragments = renderCalendar = persistState = notify = () => {};
+    elements.workflowNote = { textContent: "设备备份提示" };
+    renderCalendar = scheduleStateWrite = notify = () => {};
     state.selectedDate = "2026-10-11";
     const monday = "2026-10-12";
     const plan = state.entries[monday] = createCalendarPage(monday, "weekly");
@@ -184,8 +184,8 @@ test("repeating migration adds tasks once and never writes into tomorrow's weekl
     migrateOpenTasks();
     const diary = plan.pageGroups.find(group => group.mode === "daily");
     [plan.mode, plan.tasks.length, diary.tasks.length, diary.tasks[0].text,
-      currentEntry().fragments.length, dirtyEntryKeys.has(monday)].join();
-  `), "weekly,0,1,还书,1,true");
+      currentEntry().fragments.length, dirtyEntryKeys.has(monday), elements.workflowNote.textContent].join();
+  `), "weekly,0,1,还书,0,true,设备备份提示");
 });
 
 test("a tap during a page turn settles it with its final content instead of being ignored", () => {
@@ -249,8 +249,8 @@ test("a large mark on either side survives media storage and version snapshots",
 test("a copied task remains reachable when tomorrow was left on a reading layout", () => {
   const run = app();
   assert.equal(run(`
-    elements.workflowNote = {};
-    notify = renderFragments = renderCalendar = persistState = () => {};
+    elements.workflowNote = { textContent: "设备备份提示" };
+    notify = renderCalendar = scheduleStateWrite = () => {};
     state.selectedDate = "2026-12-14";
     const tomorrow = state.entries["2026-12-15"] = {...createEntry("2026-12-15"), mode:"reading", text:"书摘"};
     currentEntry().tasks.push({text:"还书"});
@@ -265,8 +265,8 @@ test("a copied task remains reachable when tomorrow was left on a reading layout
 test("the tomorrow shortcut follows the copied spread even if its position changed", () => {
   const run = app();
   assert.equal(run(`
-    elements.workflowNote = {};
-    renderFragments = renderCalendar = persistState = () => {};
+    elements.workflowNote = { textContent: "设备备份提示" };
+    renderCalendar = scheduleStateWrite = () => {};
     let action, result;
     notify = (_, next) => { action = next; };
     openReviewPage = (day, index, target) => { result = [day,index,target.text].join(); };

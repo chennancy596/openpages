@@ -18,7 +18,7 @@ function normalizeState(saved) {
   saved.inkPalette = saved.inkPalette || "stationery";
   saved.inkColor = saved.inkColor || INK_PALETTES.stationery.colors[0];
   saved.inkSize = Number(saved.inkSize) || 4;
-  saved.inkBrush = INK_BRUSHES[saved.inkBrush] ? saved.inkBrush : "fountain";
+  saved.inkBrush = saved.inkBrush === "gel" || Object.hasOwn(INK_BRUSHES, saved.inkBrush) ? saved.inkBrush : "fountain";
   saved.inkSmoothing = Number.isFinite(saved.inkSmoothing) ? saved.inkSmoothing : 30;
   saved.customInkColors = Array.isArray(saved.customInkColors) ? saved.customInkColors : [];
   saved.theme = saved.theme || "daylight";
@@ -51,8 +51,10 @@ function preserveUnreadableState(raw) {
   if (!raw) return;
   try {
     localStorage.setItem(`${STORAGE_KEY}.unreadable-${Date.now()}`, raw);
+    lastStoredJournal = raw;
   } catch {
-    // Storage full: the copy is skipped; loading continues with an empty journal.
+    // Without a recovery copy, leave the unreadable original protected.
+    lastStoredJournal = null;
   }
 }
 
@@ -62,9 +64,11 @@ function loadState() {
     raw = localStorage.getItem(STORAGE_KEY);
     const saved = JSON.parse(raw || "null");
     if (saved && saved.version === 1) {
-      lastStoredJournal = raw;
-      if (saved.entries != null && !isRecord(saved.entries)) preserveUnreadableState(raw);
-      return normalizeState(saved);
+      const invalidEntries = saved.entries != null && !isRecord(saved.entries);
+      normalizeState(saved);
+      if (invalidEntries) preserveUnreadableState(raw);
+      else lastStoredJournal = raw;
+      return saved;
     }
     if (saved) preserveUnreadableState(raw);
   } catch {
@@ -117,17 +121,6 @@ function commitPendingState() {
   if (hasPendingChanges) flushState();
 }
 
-// The lastSavedAt of the journal currently in localStorage, read without parsing the whole payload.
-// Only the top-level key is unescaped in the JSON, so text inside entries cannot match.
-function readStoredRevision() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY) || "";
-    return raw.match(/"lastSavedAt":"([^"]+)"/)?.[1] || null;
-  } catch {
-    return null;
-  }
-}
-
 // Compare the same representation even when one tab has hydrated its photos.
 // Draft inputs are merged by field below and have their own conflict handling.
 function pageContentKey(page) {
@@ -135,14 +128,63 @@ function pageContentKey(page) {
   return serializeStateForStorage(content).json;
 }
 
+// A deletion must also account for new drafts and manual versions.
+function spreadChanged(before, after) {
+  return serializeStateForStorage(before).json !== serializeStateForStorage(after).json;
+}
+
+function mergeSharedSpread(prior, group, incoming, copies) {
+  if (!prior) return group;
+  const before = pageContentKey(prior);
+  const ours = pageContentKey(group);
+  const theirs = pageContentKey(incoming);
+  if (ours !== before && theirs !== before && theirs !== ours) {
+    // Both tabs edited this spread. Preserve two intact versions, including ink.
+    copies.push(capturePageGroup(incoming));
+    pageConflict = true;
+    return group;
+  }
+  const [chosen, other] = ours === before ? [incoming, group] : [group, incoming];
+  // Preserve new manual snapshots without reviving deleted or expired ones.
+  const known = new Set([...(prior.versions || []), ...chosen.versions].map(version => version.id));
+  const added = other.versions.filter(version => !known.has(version.id));
+  if (added.length) chosen.versions = pruneVersions([...chosen.versions, ...added]);
+  return chosen;
+}
+
+function mergeWindowDrafts(date, group, incoming, changes, copies) {
+  const merged = { ...incoming.drafts };
+  const conflicts = {};
+  for (const field of changes?.fields || []) {
+    const ours = group.drafts[field];
+    const theirs = merged[field];
+    if (theirs && theirs !== ours && theirs !== changes.base[field]) {
+      conflicts[field] = theirs;
+      if (field === "bullet") conflicts.bulletType = merged.bulletType;
+    }
+    if (ours) merged[field] = ours;
+    else delete merged[field];
+    if (field === "bullet") {
+      if (ours) merged.bulletType = group.drafts.bulletType;
+      else delete merged.bulletType;
+    }
+  }
+  if (hasEntryDrafts({ drafts: conflicts })) {
+    const copy = { ...createEntry(date), mode: group.mode, drafts: conflicts, title: "另一个窗口的草稿" };
+    copies.push(capturePageGroup(copy));
+    draftConflict = true;
+  }
+  return merged;
+}
+
 function mergeWindowPages(date, local, remote, draftOnly, base) {
-  if (!local || !remote) return local || remote;
-  normalizeEntry(remote, date);
+  if (!local || (!remote && !base)) return local || remote;
+  if (remote) normalizeEntry(remote, date);
   normalizeEntry(local, date);
   syncPageGroup(local, date);
-  const target = draftOnly ? remote : local;
+  const target = draftOnly ? (remote || { pageGroups: [] }) : local;
   const selectedId = local.pageGroups[local.activePageGroup].id;
-  const incomingById = new Map(remote.pageGroups.map(page => [page.id, page]));
+  const incomingById = new Map(remote?.pageGroups.map(page => [page.id, page]));
   const baseline = new Map((base?.pageGroups || []).map(page => [page.id, page]));
   const retained = [];
   const copies = [];
@@ -158,67 +200,57 @@ function mergeWindowPages(date, local, remote, draftOnly, base) {
         target.pageGroups.push(capturePageGroup(fresh, group));
       }
       // Honor a deletion from another tab unless this tab had unsaved content.
-      if (!draftOnly && (!prior || changes || pageContentKey(group) !== pageContentKey(prior))) retained.push(group);
+      if (!draftOnly && (!prior || changes || spreadChanged(prior, group))) retained.push(group);
       continue;
     }
     incomingById.delete(group.id);
-    let chosen = draftOnly ? incoming : group;
-    if (!draftOnly && prior) {
-      const before = pageContentKey(prior);
-      const ours = pageContentKey(group);
-      const theirs = pageContentKey(incoming);
-      if (ours === before) chosen = incoming;
-      if (ours !== before && theirs !== before && theirs !== ours) {
-        // Both tabs edited the same spread. Keep each intact, including handwriting.
-        copies.push(capturePageGroup(incoming));
-        pageConflict = true;
-      } else {
-        // Keep a manual snapshot made on the other side, without reviving
-        // deleted or expired backups from the common ancestor.
-        const other = chosen === incoming ? group : incoming;
-        const known = new Set([...(prior.versions || []), ...chosen.versions].map(version => version.id));
-        const added = other.versions.filter(version => !known.has(version.id));
-        if (added.length) chosen.versions = pruneVersions([...chosen.versions, ...added]);
-      }
-    }
-    const merged = { ...incoming.drafts };
-    const conflicts = {};
-    for (const field of changes?.fields || []) {
-      const ours = group.drafts[field];
-      const theirs = merged[field];
-      if (theirs && theirs !== ours && theirs !== changes.base[field]) {
-        conflicts[field] = theirs;
-        if (field === "bullet") conflicts.bulletType = merged.bulletType;
-      }
-      if (ours) merged[field] = ours;
-      else delete merged[field];
-      if (field === "bullet") {
-        if (ours) merged.bulletType = group.drafts.bulletType;
-        else delete merged.bulletType;
-      }
-    }
-    if (hasEntryDrafts({ drafts: conflicts })) {
-      const copy = { ...createEntry(date), mode: group.mode, drafts: conflicts, title: "另一个窗口的草稿" };
-      copies.push(capturePageGroup(copy));
-      draftConflict = true;
-    }
-    chosen.drafts = merged;
+    const chosen = draftOnly ? incoming : mergeSharedSpread(prior, group, incoming, copies);
+    chosen.drafts = mergeWindowDrafts(date, group, incoming, changes, copies);
     retained.push(chosen);
   }
   if (!draftOnly) {
     for (const other of incomingById.values()) {
       const prior = baseline.get(other.id);
-      if (prior && pageContentKey(prior) === pageContentKey(other)) continue;
+      if (prior && !spreadChanged(prior, other)) continue;
       if (!hasUserContent(other, date) && !other.versions.length) continue;
       retained.push(other);
     }
-    target.pageGroups = retained.length ? retained : remote.pageGroups;
+    target.pageGroups = retained.length ? retained : remote?.pageGroups || [];
   }
   target.pageGroups.push(...copies);
+  if (!target.pageGroups.length) return null;
   const index = target.pageGroups.findIndex(group => group.id === selectedId);
   target.activePageGroup = index === -1 ? 0 : index;
   applyPageGroup(target, target.pageGroups[target.activePageGroup], date);
   return target;
+}
+
+// Trash items are immutable. Keep additions on either side, and do not
+// resurrect a restored or deliberately purged item from a stale window.
+function mergeTrash(base, local, remote) {
+  const previous = new Set(base.map(item => item.id));
+  const current = new Set(local.map(item => item.id));
+  const incoming = new Set(remote.map(item => item.id));
+  return [
+    ...local.filter(item => !previous.has(item.id) && !incoming.has(item.id)),
+    ...remote.filter(item => !previous.has(item.id) || current.has(item.id)),
+  ];
+}
+
+// Independently edited preferences survive when another tab only updated
+// the text. A stale copy of a setting cannot overwrite a newer preference.
+function mergeBookPreferences(base, local, remote) {
+  for (const key of [
+    "ribbon", "binding", "theme", "paperTone", "coverStyle", "coverTheme", "customCoverColor",
+    "coverDisplay", "coverDisplayChosen", "decorativePrints", "decorativePrintsChosen", "pageStyle",
+    "pageIllustration", "inkPalette", "inkColor", "inkSize", "inkBrush", "inkSmoothing",
+    "customInkColors", "customTemplates",
+  ]) {
+    const before = JSON.stringify(base[key]);
+    if (local[key] !== undefined && JSON.stringify(local[key]) !== before && JSON.stringify(remote[key]) === before) {
+      remote[key] = local[key];
+    }
+  }
 }
 
 // Another window (tab, installed PWA) of the same origin saved the journal.
@@ -237,10 +269,13 @@ function adoptExternalState(saved, refs, { keepEdited = false, raw } = {}) {
     new Set([...dirtyEntryKeys, ...draftDates, key]).forEach((dirtyKey) => {
       if (!state.entries[dirtyKey]) return;
       const draftOnly = draftDates.has(dirtyKey) && !dirtyEntryKeys.has(dirtyKey);
-      saved.entries[dirtyKey] = mergeWindowPages(dirtyKey, state.entries[dirtyKey], saved.entries[dirtyKey], draftOnly, base?.entries[dirtyKey]);
+      const merged = mergeWindowPages(dirtyKey, state.entries[dirtyKey], saved.entries[dirtyKey], draftOnly, base?.entries[dirtyKey]);
+      if (merged) saved.entries[dirtyKey] = merged;
+      else delete saved.entries[dirtyKey];
     });
-    const remoteTrash = new Set(saved.trash.map((item) => item.id));
-    saved.trash = [...saved.trash, ...state.trash.filter((item) => !remoteTrash.has(item.id))];
+    const prior = normalizeState(base || {});
+    saved.trash = mergeTrash(prior.trash, state.trash, saved.trash);
+    mergeBookPreferences(prior, state, saved);
   } else if (localEntry && saved.entries[key]) {
     const remoteEntry = saved.entries[key];
     normalizeEntry(remoteEntry, key);
@@ -253,15 +288,13 @@ function adoptExternalState(saved, refs, { keepEdited = false, raw } = {}) {
   saved.selectedDate = state.selectedDate;
   saved.calendarFocusDate = state.calendarFocusDate;
   saved.unlockedPacks = [...new Set([...(saved.unlockedPacks || []), ...(state.unlockedPacks || [])])];
-  if (keepEdited && state.ribbon) saved.ribbon = state.ribbon;
-  if (keepEdited && state.binding) saved.binding = state.binding;
   const next = visibleGroup(saved.entries[key]);
   const currentPageChanged = previous !== next && JSON.stringify(previous) !== JSON.stringify(next);
   state = saved;
   if (keepEdited && !currentPageChanged && state.entries[key]) restoreEntryDrafts(state.entries[key]);
   knownStoredRevision = saved.lastSavedAt || null;
   lastStoredJournal = raw;
-  storedMediaRefs = refs;
+  recordMediaCommit(refs, { external: true });
   return currentPageChanged;
 }
 
@@ -276,10 +309,19 @@ function parseStoredJournal(raw) {
 
 function handleExternalStorageChange(event) {
   if (event.key !== STORAGE_KEY || !event.newValue) return;
-  const revision = event.newValue.match(/"lastSavedAt":"([^"]+)"/)?.[1] || null;
-  if (revision !== knownStoredRevision) syncExternalState(event.newValue);
+  if (event.newValue !== lastStoredJournal) syncExternalState(event.newValue);
   // The prepared stand-in pages would show the old content.
   discardPreparedBook();
+}
+
+// Timestamps identify when a save happened, not which tab wrote it. Two
+// windows may have advanced the same clock tick from the same baseline.
+function isStoredSnapshot(raw) {
+  try {
+    return localStorage.getItem(STORAGE_KEY) === raw;
+  } catch {
+    return false;
+  }
 }
 
 async function syncExternalState(raw) {
@@ -289,13 +331,13 @@ async function syncExternalState(raw) {
   // Media is loaded before the swap, so this window never renders or re-saves bare references.
   const missing = refs.size ? await resolveMediaInto(saved, refs) : new Set();
   // Skip if this version is already known, or a newer save replaced it while media was loading.
-  if (raw === lastStoredJournal || saved.lastSavedAt !== readStoredRevision()) return;
+  if (raw === lastStoredJournal || !isStoredSnapshot(raw)) return;
   if (!missing || missing.size) {
     if (hasPendingChanges) setSaveState("error");
     notify("另一窗口的图片或手写没有读全，请先导出本窗口的内容，再重试保存");
     return;
   }
-  finishWriting();
+  endMark();
   syncEntryFromForm();
   const editing = hasPendingChanges || pageTurnInProgress;
   const oldPacks = (state.unlockedPacks || []).join();
@@ -326,13 +368,42 @@ async function syncExternalState(raw) {
 
 // A window frozen in the background can miss storage events; check again when it returns.
 function checkStoredRevision() {
-  const revision = readStoredRevision();
-  if (!revision || revision === knownStoredRevision) return;
   try {
-    syncExternalState(localStorage.getItem(STORAGE_KEY));
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw && raw !== lastStoredJournal) syncExternalState(raw);
   } catch {
     // Unreadable storage: keep the in-memory journal.
   }
+}
+
+// Both a regular edit and a confirmed import cross the same durable boundary.
+// A replacement must never fall through to the ordinary multi-window merger.
+function prepareJournalWrite() {
+  for (const key of new Set([...dirtyEntryKeys, state.selectedDate])) {
+    syncPageGroup(state.entries[key], key);
+  }
+  const previousTime = Date.parse(knownStoredRevision);
+  const savedAt = new Date(Math.max(Date.now(), Number.isFinite(previousTime) ? previousTime + 1 : 0)).toISOString();
+  return { ...serializeStateForStorage({ ...state, lastSavedAt: savedAt }), savedAt };
+}
+
+function commitJournalWrite(payload) {
+  if (payload.pending.size || !isStoredSnapshot(lastStoredJournal)) throw new Error("Journal changed during save");
+  localStorage.setItem(STORAGE_KEY, payload.json);
+  lastStoredJournal = payload.json;
+  state.lastSavedAt = knownStoredRevision = payload.savedAt;
+  const updateRecent = dirtyEntryKeys.size > 0;
+  dirtyEntryKeys.clear();
+  pendingDraftEdits.clear();
+  hasPendingChanges = false;
+  recordMediaCommit(payload.refs);
+  return updateRecent;
+}
+
+function showSavedState(updateRecent) {
+  setSaveState("saved");
+  if (updateRecent && elements.recentPages) scheduleStats();
+  warnIfStorageNearlyFull(lastStoredJournal.length);
 }
 
 function flushState(manual = false) {
@@ -344,10 +415,12 @@ function flushState(manual = false) {
     notify("图片和手写暂时读取失败，已保留本机原稿。请先导出可用内容，再刷新页面");
     return false;
   }
+  let updateRecent;
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    const stored = raw && raw !== lastStoredJournal ? parseStoredJournal(raw) : null;
-    if (stored) {
+    if (raw !== lastStoredJournal) {
+      const stored = parseStoredJournal(raw);
+      if (!stored) throw new Error("Storage cleared or unreadable");
       // Defer a stale write until the other tab's drawings are safe to render.
       // The canvas would otherwise replace unresolved stroke IDs with [].
       const media = collectMediaRefs(stored);
@@ -363,15 +436,7 @@ function flushState(manual = false) {
       scheduleStats();
       renderTrash();
     }
-    // Navigation commits the outgoing spread. Keep whole-book
-    // normalization for export, off the autosave path.
-    for (const key of new Set([...dirtyEntryKeys, state.selectedDate])) {
-      syncPageGroup(state.entries[key], key);
-    }
-    // Multiple tabs may commit within the same millisecond.
-    const previousTime = Date.parse(knownStoredRevision);
-    const savedAt = new Date(Math.max(Date.now(), Number.isFinite(previousTime) ? previousTime + 1 : 0)).toISOString();
-    const payload = serializeStateForStorage({ ...state, lastSavedAt: savedAt });
+    const payload = prepareJournalWrite();
     if (payload.pending.size) {
       // Media goes to IndexedDB first; the text save follows once it is stored.
       hasPendingChanges = true;
@@ -379,32 +444,22 @@ function flushState(manual = false) {
       writePendingMedia(payload.pending);
       return false;
     }
-    localStorage.setItem(STORAGE_KEY, payload.json);
-    lastStoredJournal = payload.json;
-    warnIfStorageNearlyFull(payload.json.length);
-    state.lastSavedAt = savedAt;
-    knownStoredRevision = savedAt;
-    if (dirtyEntryKeys.size && elements.recentPages) scheduleStats();
-    dirtyEntryKeys.clear();
-    pendingDraftEdits.clear();
-    storedMediaRefs = payload.refs;
-    hasPendingChanges = false;
-    setSaveState("saved");
-    if (pageConflict) notify("两个窗口同时修改了同一页，另一份内容已保留在当天的续页");
-    else if (draftConflict) notify("两处同时编辑，另一份草稿已保存在同日续页");
-    else if (manual === true) notify(hasEntryDrafts(state.entries[state.selectedDate])
-      ? "已保存到本机，输入框里的草稿还没有添加"
-      : "全部改动已保存到本机");
-    draftConflict = false;
-    pageConflict = false;
-    scheduleMediaCleanup();
-    return true;
+    updateRecent = commitJournalWrite(payload);
   } catch (error) {
     hasPendingChanges = true;
     setSaveState("error");
     notify(error?.name === "QuotaExceededError" ? "本地空间不足，请先导出备份并删除大图" : "保存失败，请先导出备份");
     return false;
   }
+  showSavedState(updateRecent);
+  if (pageConflict) notify("两个窗口同时修改了同一页，另一份内容已保留在当天的续页");
+  else if (draftConflict) notify("两处同时编辑，另一份草稿已保存在同日续页");
+  else if (manual === true) notify(hasEntryDrafts(state.entries[state.selectedDate])
+    ? "已保存到本机，输入框里的草稿还没有添加"
+    : "全部改动已保存到本机");
+  draftConflict = false;
+  pageConflict = false;
+  return true;
 }
 
 function saveStatusText(stateName) {

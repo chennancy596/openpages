@@ -169,6 +169,7 @@ function renderDailyPrompt() {
   const entry = currentEntry();
   const visible = (entry.mode || "daily") === "daily" && !hasUserContent(entry) && !editorPlainText();
   elements.dailyPrompt.hidden = !visible;
+  if (!visible) elements.dailyPrompt.open = false;
   if (visible) elements.dailyPromptText.textContent = dailyPromptFor(state.selectedDate);
 }
 
@@ -293,7 +294,7 @@ function updateDraftHint(entry) {
   const label = elements.pageExtras?.querySelector("summary span");
   if (label) {
     const { fragment, task, bullet } = entry.drafts || {};
-    label.textContent = fragment || task || bullet ? "今日附页 · 有草稿" : "今日附页";
+    label.textContent = fragment || task || bullet ? "待办、便签与习惯 · 有草稿" : "待办、便签与习惯";
   }
   renderEntryContextMeta();
 }
@@ -362,6 +363,36 @@ function addTag() {
   persistState();
 }
 
+// The text is already the editor. No extra dialog, duplicate input, or second
+// list of unsaved items. Ignore empty edits and preserve the original on Esc.
+function listText(row, label, updateControl) {
+  const text = document.createElement("span");
+  text.textContent = row.text;
+  text.setAttribute("contenteditable", "plaintext-only");
+  text.setAttribute("role", "textbox");
+  text.setAttribute("aria-label", "编辑" + label);
+  text.setAttribute("enterkeyhint", "done");
+  let initial;
+  function save(value) {
+    if (!value || value === row.text || !text.isConnected) return;
+    row.text = value;
+    updateControl?.(value);
+    text.nextElementSibling?.setAttribute("aria-label", "移除" + label + " " + value);
+    scheduleStats();
+    persistState();
+  }
+  text.addEventListener("focus", () => { initial = row.text; });
+  text.addEventListener("input", () => save(text.textContent.trim()));
+  text.addEventListener("blur", () => { text.textContent = row.text; });
+  text.addEventListener("keydown", event => {
+    if (event.isComposing || event.keyCode === 229 || !["Enter", "Escape"].includes(event.key)) return;
+    event.preventDefault();
+    if (event.key === "Escape") save(initial);
+    text.blur();
+  });
+  return text;
+}
+
 function renderFragments() {
   const entry = currentEntry();
   elements.fragmentList.innerHTML = "";
@@ -371,9 +402,7 @@ function renderFragments() {
   }
   entry.fragments.forEach((fragment) => {
     const item = document.createElement("li");
-    const text = document.createElement("span");
-    text.textContent = fragment.text;
-    item.append(text, editorRemoveButton("fragments", fragment, "灵感便签", renderFragments));
+    item.append(listText(fragment, "灵感便签"), editorRemoveButton("fragments", fragment, "灵感便签", renderFragments));
     elements.fragmentList.append(item);
   });
 }
@@ -423,9 +452,7 @@ function renderBullets() {
       persistState();
     });
 
-    const text = document.createElement("span");
-    text.textContent = bullet.text;
-
+    const text = listText(bullet, "子弹记录", value => marker.setAttribute("aria-label", marker.title + " " + value));
     item.append(marker, text, editorRemoveButton("bullets", bullet, "子弹记录", renderBullets));
     elements.bulletList.append(item);
   });
@@ -586,13 +613,26 @@ async function addPhotos(files) {
   notify(`已加入 ${added} 张图片` + (failed ? `，另有 ${failed} 张未能读取` : ""));
 }
 
+function openPageTasks() {
+  if (currentEntry().mode !== "daily") return;
+  if (activeTool !== "type") setTool("type");
+  setMobilePage("ink");
+  elements.pageExtras.open = true;
+  elements.taskInput.focus({ preventScroll: true });
+  elements.taskInput.scrollIntoView({ block: "center" });
+}
+
 function renderTasks() {
   const entry = currentEntry();
   elements.taskList.innerHTML = "";
   // Older pages still hold the two example tasks; unless ticked, they are not real tasks.
   const tasks = entry.tasks.filter(isUserTask);
-  const done = tasks.filter((task) => task.done).length;
-  elements.taskCount.textContent = tasks.length ? `${done}/${tasks.length}` : "";
+  function updateProgress() {
+    const done = tasks.filter(task => task.done).length;
+    elements.taskCount.textContent = tasks.length ? `${done}/${tasks.length}` : "";
+    if (elements.migrateTasksButton) elements.migrateTasksButton.disabled = !tasks.some(isPendingTask);
+  }
+  updateProgress();
   if (!tasks.length) {
     appendEmptyState(elements.taskList, "还没有待办。");
     return;
@@ -609,14 +649,15 @@ function renderTasks() {
     checkbox.addEventListener("change", () => {
       task.done = checkbox.checked;
       item.classList.toggle("is-done", task.done);
-      elements.taskCount.textContent = `${tasks.filter(row => row.done).length}/${tasks.length}`;
+      updateProgress();
       scheduleStats();
       persistState();
     });
 
-    const label = document.createElement("span");
-    label.textContent = task.text;
-
+    const label = listText(task, "待办", value => {
+      task.userCreated = true;
+      checkbox.setAttribute("aria-label", value);
+    });
     item.append(checkbox, label, editorRemoveButton("tasks", task, "待办", renderTasks));
     elements.taskList.append(item);
   });
@@ -752,5 +793,6 @@ function bindEditorTools() {
     });
   });
 
+  $("#openTasksButton").addEventListener("click", openPageTasks);
   elements.addTaskButton.addEventListener("click", addTask);
 }
