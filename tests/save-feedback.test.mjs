@@ -1,10 +1,8 @@
+import { loadJournal } from "./helpers/journal.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { webcrypto } from "node:crypto";
 import vm from "node:vm";
-
-const source = readFileSync(new URL("../app.js", import.meta.url), "utf8");
 
 function app() {
   const storage = { value: null, fail: false };
@@ -32,7 +30,7 @@ function app() {
     clearTimeout: (id) => timers.delete(id),
   });
   const run = (code) => vm.runInContext(code, context);
-  run(source.slice(0, source.lastIndexOf("\nstartApp();")));
+  loadJournal(context);
   run('state.selectedDate = "2026-09-05"; state.entries[state.selectedDate] = createEntry(state.selectedDate);');
   return { run, nodes, storage, timers };
 }
@@ -191,4 +189,66 @@ test("deleted pages older than 30 days leave the recently deleted list", () => {
     pruneTrash();
     state.trash.map((item) => item.id).join(",");
   `), "new");
+});
+
+test("typing and saving do not scan every day to render the status", () => {
+  const { run } = app();
+  assert.equal(run(`
+    let scans = 0;
+    hasMeaningfulContent = () => { ++scans; return true; };
+    setSaveState("saving"); setSaveState("saved"); setSaveState("error");
+    scans;
+  `), 0);
+  assert.equal(run('setSaveState("ready"); scans'), 1);
+});
+
+test("a line of prose resembling a media reference survives serialization and rehydration", () => {
+  const { run } = app();
+  assert.equal(run(`
+    mediaStoreAvailable = true;
+    const page = { text: "opmedia:v1:sample", title: "data:" + "T".repeat(2500), photos: [{ src: "opmedia:v1:sample" }] };
+    const payload = serializeStateForStorage(page);
+    replaceMediaRefs(page, new Map([["sample", "data:image/png;base64,abc"]]), new Set());
+    page.text === "opmedia:v1:sample" && page.photos[0].src.startsWith("data:") && payload.pending.size === 0;
+  `), true);
+});
+
+test("an inaccessible media database does not let the next autosave erase old ink", async () => {
+  const { run, storage } = app();
+  storage.value = JSON.stringify({ version: 1, selectedDate: "2026-09-05", entries: { "2026-09-05": { strokes: "opmedia:v1:ink" } } });
+  const original = storage.value;
+  await run("globalThis.window = { setTimeout() {} }; state = loadState(); hydrateStoredMedia()");
+  assert.equal(run('currentEntry().strokes = []; persistState(); flushState()'), false);
+  assert.equal(storage.value, original);
+  assert.equal(run("hasPendingChanges"), true);
+});
+
+test("continuous typing cannot postpone the save indefinitely or write twice after a forced save", () => {
+  const { run, storage, timers } = app();
+  run('currentEntry().text = "第一笔"; persistState()');
+  const firstDelay = [...timers.values()][0];
+  const deadline = [...timers.values()][1];
+  run('for (let i=0; i<100; i++) { currentEntry().text = "第" + i + "笔"; persistState(); }');
+  assert.equal(timers.size, 2);
+  firstDelay();
+  assert.equal(storage.value, null);
+  deadline();
+  assert.equal(JSON.parse(storage.value).entries["2026-09-05"].text, "第99笔");
+  assert.equal(run('journalJobs.has("autosave") || journalJobs.has("save-deadline")'), false);
+  const saved = storage.value;
+  firstDelay();
+  assert.equal(storage.value, saved);
+});
+
+test("autosave synchronizes changed dates without resnapshotting unrelated media", () => {
+  const { run } = app();
+  assert.equal(run(`
+    const other = state.entries["2026-09-04"] = createEntry("2026-09-04");
+    other.photos.push({src:"data:image/png;base64,AAAA"});
+    normalizeEntry(other, "2026-09-04");
+    const original = other.pageGroups[0];
+    currentEntry().text = "今日";
+    persistState();
+    flushState() && original === other.pageGroups[0];
+  `), true);
 });

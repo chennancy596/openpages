@@ -1,10 +1,8 @@
+import { loadJournal } from "./helpers/journal.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { webcrypto } from "node:crypto";
-
-const source = readFileSync(new URL("../app.js", import.meta.url), "utf8");
 
 function app() {
   // Data tests do not render HTML. Real rendering is checked in a browser.
@@ -19,7 +17,7 @@ function app() {
     performance,
     setTimeout, clearTimeout, console,
   });
-  vm.runInContext(source.slice(0, source.lastIndexOf("\nstartApp();")), context);
+  loadJournal(context);
   return (code) => vm.runInContext(code, context);
 }
 
@@ -132,20 +130,62 @@ test("built-in templates give structure only, so an unused page stays empty", ()
   assert.equal(filled, "");
   assert.equal(run(`
     const page = createEntry("2026-10-25");
-    fillEntryFromTemplate(page, modePresets().reading);
+    journalLayouts.fillEntryFromTemplate(page, modePresets().reading);
     page.mode = "reading";
     hasUserContent(page, "2026-10-25");
   `), false);
 });
 
-test("scaffold written by older templates is still recognised as generated, not as the writer's text", () => {
+function appendLayout() {
   const run = app();
-  const result = run(`
-    const old = { ...createEntry("2026-10-25"), text: "摘句：\\n\\n联想：\\n\\n读完后想带走：", focus: "读慢一点，留下真正有回声的部分", tags: ["阅读", "我的页签"] };
-    applyTemplateNonDestructively(old, { ...modePresets().travel, title: "x" });
-    [old.text, old.focus, old.tags.join(",")].join(" | ");
+  run(`
+    let undo;
+    syncEntryFromForm = loadEntryIntoForm = setView = closeMobilePanel = flushState = () => {};
+    persistState = syncCurrentPageGroup;
+    notify = (message, action) => { if (action) undo = action.run; };
+    const old = currentEntry();
+    old.text = "摘句：\\n\\n联想：\\n\\n读完后想带走：";
+    old.focus = "读慢一点，留下真正有回声的部分";
+    old.tags = ["阅读", "我的页签"];
+    journalLayouts.applyModeTemplate("travel");
   `);
-  assert.equal(result, " |  | 我的页签");
+  return run;
+}
+
+test("applying and undoing a layout keeps legacy notes, focus and custom tags intact", () => {
+  const run = appendLayout();
+  assert.equal(run("currentEntry().pageGroups.length"), 2);
+  run("undo()");
+  assert.equal(run("currentEntry().pageGroups.length"), 1);
+  assert.equal(run("currentEntry().text"), "摘句：\n\n联想：\n\n读完后想带走：");
+  assert.equal(run("currentEntry().focus"), "读慢一点，留下真正有回声的部分");
+  assert.equal(run("currentEntry().tags.join()"), "阅读,我的页签");
+});
+
+test("layout undo cannot remove edits made while the toast is still visible", () => {
+  for (const edit of ['text = "刚写的正文"', 'drafts.task = "还书"', 'photos.push({name:"旅行"})',
+    'marks.left.push({p:[[0.1,0.2]]})', 'bookmarked = true', 'versions.push({id:"version"})']) {
+    const run = appendLayout();
+    run("currentEntry()." + edit + "; syncCurrentPageGroup(); undo()");
+    assert.equal(run("currentEntry().pageGroups.length"), 2, edit);
+  }
+});
+
+test("repeating migration adds tasks once and never writes into tomorrow's weekly plan", () => {
+  const run = app();
+  assert.equal(run(`
+    elements.workflowNote = {};
+    renderFragments = renderCalendar = persistState = notify = () => {};
+    state.selectedDate = "2026-10-11";
+    const monday = "2026-10-12";
+    const plan = state.entries[monday] = createCalendarPage(monday, "weekly");
+    currentEntry().tasks.push({text:"还书"}, {text:"还书"}, {text:"吃饭", done:true});
+    migrateOpenTasks();
+    migrateOpenTasks();
+    const diary = plan.pageGroups.find(group => group.mode === "daily");
+    [plan.mode, plan.tasks.length, diary.tasks.length, diary.tasks[0].text,
+      currentEntry().fragments.length, dirtyEntryKeys.has(monday)].join();
+  `), "weekly,0,1,还书,1,true");
 });
 
 test("a tap during a page turn settles it with its final content instead of being ignored", () => {
@@ -204,4 +244,38 @@ test("a large mark on either side survives media storage and version snapshots",
     replaceMediaRefs(restored, data.pending, new Set());
     data.pending.size === 1 && restored.marks.right[0].p.length === 900;
   `), true);
+});
+
+test("a copied task remains reachable when tomorrow was left on a reading layout", () => {
+  const run = app();
+  assert.equal(run(`
+    elements.workflowNote = {};
+    notify = renderFragments = renderCalendar = persistState = () => {};
+    state.selectedDate = "2026-12-14";
+    const tomorrow = state.entries["2026-12-15"] = {...createEntry("2026-12-15"), mode:"reading", text:"书摘"};
+    currentEntry().tasks.push({text:"还书"});
+    migrateOpenTasks();
+    migrateOpenTasks();
+    const visible = filterJournalPages(journalPageIndex(), {progress:"pending", start:"2026-12-15"});
+    [tomorrow.mode, tomorrow.text, tomorrow.tasks.length, visible.length,
+      visible[0].group.mode, visible[0].group.tasks.length, visible[0].group.tasks[0].text].join();
+  `), "reading,书摘,0,1,daily,1,还书");
+});
+
+test("the tomorrow shortcut follows the copied spread even if its position changed", () => {
+  const run = app();
+  assert.equal(run(`
+    elements.workflowNote = {};
+    renderFragments = renderCalendar = persistState = () => {};
+    let action, result;
+    notify = (_, next) => { action = next; };
+    openReviewPage = (day, index, target) => { result = [day,index,target.text].join(); };
+    state.selectedDate = "2026-12-31";
+    currentEntry().tasks.push({text:"寄新年明信片"});
+    migrateOpenTasks();
+    const next = "2027-01-01";
+    state.entries[next].pageGroups.unshift(capturePageGroup(createCalendarPage(next, "monthly")));
+    action.run();
+    result;
+  `), "2027-01-01,1,寄新年明信片");
 });

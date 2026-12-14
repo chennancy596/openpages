@@ -1,10 +1,9 @@
+import { loadJournal } from "./helpers/journal.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { webcrypto } from "node:crypto";
 import vm from "node:vm";
 
-const source = readFileSync(new URL("../app.js", import.meta.url), "utf8");
 const STORAGE = "openpages.state.v1";
 const date = "2026-12-13";
 
@@ -30,9 +29,9 @@ function journal(store = new Map(), book = "") {
     setTimeout() {}, clearTimeout() {},
   });
   const run = script => vm.runInContext(script, context);
-  run(source.slice(0, source.lastIndexOf("\nstartApp();")));
+  loadJournal(context);
   run(`
-    for (const name of ["renderTags", "renderTasks", "renderFragments", "renderBullets", "renderSearch",
+    for (const name of ["renderTags", "renderTasks", "renderFragments", "renderBullets",
       "renderCalendar", "scheduleStats", "renderPageHistory", "renderTrash", "syncEntryFromForm"]) {
       globalThis[name] = () => {};
     }

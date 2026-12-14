@@ -10,8 +10,7 @@ const root = join(__dirname, "..");
   try {
     const page = await browser.newPage({ viewport: { width: 512, height: 768 }, deviceScaleFactor: 4, reducedMotion: "reduce" });
     await page.addStyleTag({ path: join(root, "app.css") });
-    const data = fs.readFileSync(join(root, "app.js"), "utf8").match(/const STICKERS = \{[\s\S]*?\n\};/)[0];
-    await page.addScriptTag({ content: data });
+    await page.addScriptTag({ path: join(root, "assets", "journal", "catalog.js") });
     await page.addStyleTag({ content: `
       html,body { margin:0 !important; padding:0 !important; background:transparent !important }
       body { display:grid; grid-template-columns:repeat(4,128px); grid-auto-rows:96px }

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
-const source = readFileSync(new URL("../app.js", import.meta.url), "utf8");
+const source = readFileSync(new URL("../assets/journal/stickers.js", import.meta.url), "utf8");
 const context = vm.createContext({
   clamp: (n, low, high) => Math.min(Math.max(n, low), high),
   elements: {
@@ -11,7 +11,7 @@ const context = vm.createContext({
     journalSpread: { dataset: { mobilePage: "write" }, querySelector: () => null },
   },
 });
-vm.runInContext(source.slice(source.indexOf("function stickerFootprint("), source.indexOf("function updateStickerTools(")), context);
+vm.runInContext(source, context);
 const { stickerFootprint, stickerSpot, positionSticker } = context;
 
 test("repeated taps place pictures separately, clear of the date and page controls", () => {

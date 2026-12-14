@@ -1,10 +1,8 @@
+import { loadJournal } from "./helpers/journal.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { webcrypto } from "node:crypto";
-
-const source = readFileSync(new URL("../app.js", import.meta.url), "utf8");
 
 function app() {
   const context = vm.createContext({
@@ -16,7 +14,7 @@ function app() {
     localStorage: { getItem: () => null },
     crypto: webcrypto, setTimeout, clearTimeout, console,
   });
-  vm.runInContext(source.slice(0, source.lastIndexOf("\nstartApp();")), context);
+  loadJournal(context);
   vm.runInContext('const key = "2026-12-13", group = createEntry(key);', context);
   return code => vm.runInContext(code, context);
 }
@@ -77,7 +75,7 @@ test("a month renders only its own editable dates, four to six weeks, and safe s
   for (const [key, weeks, days] of [["2027-02-01", 4, 28], ["2026-12-01", 5, 31], ["2026-03-01", 6, 31]]) {
     const html = run(`
       state.selectedDate = "${key}";
-      renderMonthlyCollection(root, { days: { "${key}": "花环制作 <备注>" } });
+      journalLayouts.renderMonthlyCollection(root, { days: { "${key}": "花环制作 <备注>" } });
       root.innerHTML;
     `);
     assert.equal((html.match(/data-collection-date=/g) || []).length, weeks * 7);
@@ -85,4 +83,35 @@ test("a month renders only its own editable dates, four to six weeks, and safe s
     assert.match(html, /花环制作 &lt;备注&gt;/);
     assert.match(html, /aria-label="\d+年\d+月1日 星期.的备注"/);
   }
+});
+
+test("a draft on an otherwise full page opens the input without leaking the draft in results", () => {
+  const run = app();
+  run(`
+    group.text = "去看展";
+    group.drafts = { tag: "  ", task: "我的取票号码" };
+    const pages = [{ group, key, index: 0 }];
+    const target = reviewTarget(group, "", "", "drafts");
+  `);
+  assert.equal(run('filterJournalPages(pages, {progress:"drafts"}).length'), 1);
+  assert.equal(run('filterJournalPages(pages, {progress:"drafts", query:"取票号码"}).length'), 0);
+  assert.equal(run('target.selector'), "#taskInput");
+  assert.equal(run('reviewExcerpt(group, key, "看展", target)'), "有未提交的草稿");
+  assert.equal(run('group.drafts.task = ""; filterJournalPages(pages, {progress:"drafts"}).length'), 0);
+});
+
+test("pending tasks target a rendered control, ignoring templates, events and completed items", () => {
+  const run = app();
+  run(`
+    group.tasks = [{text:DEFAULT_TASK_TEXTS[0]}, {text:"已办", done:true}];
+    const pending = () => filterJournalPages([{group,key}], {progress:"pending"}).length;
+    const target = () => reviewTarget(group, "", "", "pending");
+  `);
+  assert.equal(run("pending()"), 0);
+  assert.equal(run("group.tasks.push({text:DEFAULT_TASK_TEXTS[0], userCreated:true}); pending()"), 1);
+  assert.equal(run("target().index"), 1);
+  assert.equal(run('group.mode = "bullet"; group.bullets = [{type:"event", text:"生日"}]; pending()'), 0);
+  assert.equal(run('group.bullets.push({type:"task",text:"寄信"}); target().selector'), "#bulletList li");
+  assert.equal(run("target().index"), 1);
+  assert.equal(run("group.bullets[1].done = true; pending()"), 0);
 });

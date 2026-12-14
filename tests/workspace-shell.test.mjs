@@ -1,3 +1,4 @@
+import { loadJournal } from "./helpers/journal.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -5,7 +6,6 @@ import { webcrypto } from "node:crypto";
 import vm from "node:vm";
 
 const read = (name) => readFileSync(new URL(`../${name}`, import.meta.url), "utf8");
-const source = read("app.js");
 
 function app() {
   const nodes = new Map();
@@ -36,7 +36,7 @@ function app() {
   for (const selector of [".workspace", ".sidebar", "#journalSpread", "#penOptions", "#inkOptionsToggle", "#rightDock", "#dockCloseButton", "#dockOverlay"]) nodes.set(selector, node());
   const context = vm.createContext({ document, localStorage: { getItem: () => null }, crypto: webcrypto, setTimeout, clearTimeout, console, node });
   const run = (code) => vm.runInContext(code, context);
-  run(source.slice(0, source.lastIndexOf("\nstartApp();")));
+  loadJournal(context);
   run('elements.mobilePageButtons = [node({mobilePageTarget:"write"}), node({mobilePageTarget:"ink"})];');
   return { run, nodes, document, context };
 }
@@ -55,7 +55,7 @@ test("editing side, toolbar state and accessible selection change together", () 
 test("brush settings have one visibility state and close when changing input", () => {
   const { run } = app();
   assert.equal(run(`
-    setInkOptionsExpanded(true);
+    journalInk.setInkOptionsExpanded(true);
     !elements.penOptions.hidden && elements.inkOptionsToggle.attributes["aria-expanded"] === "true";
   `), true);
   assert.equal(run(`
@@ -131,7 +131,7 @@ test("old bitmap handwriting keeps its original aspect ratio", () => {
     state.entries[key] = createEntry(key);
     state.entries[key].ink = "data:image/png;base64,legacy";
     elements.inkCanvas = canvas;
-    restoreInk();
+    journalInk.restoreInk();
   `);
   assert.deepEqual(drawArguments.slice(1), [0, 0, 900, 720]);
 });
@@ -162,11 +162,11 @@ test("card export uses only decorative stickers, in order, up to six", () => {
   const cells = run(`
     packItem = type => type === "ticket-private" ? { fields: ["name"] } : null;
     const pictures = [{type:"art-sakura"}, {type:"photo"}, {type:"ticket-private"}, {type:"art-mountain"}];
-    const decor = cardDecorations(pictures);
+    const decor = journalSharing.cardDecorations(pictures);
     decor.map(item => Object.keys(STICKERS)[item.cell]).join(",");
   `);
   assert.equal(cells, "art-sakura,art-mountain");
-  assert.equal(run("cardDecorations(Array(8).fill(pictures[0])).length"), 6);
+  assert.equal(run("journalSharing.cardDecorations(Array(8).fill(pictures[0])).length"), 6);
   assert.ok(read("service-worker.js").includes("./assets/card-stickers.webp"));
 });
 
@@ -178,7 +178,7 @@ test("ink at the bottom of a tall page stays in the card's drawing area", () => 
     drawMark = (brush, stroke, size) => {
       for (const [x,y] of stroke.p) points.push([brush.x + x * size, brush.y + y * size]);
     };
-    drawCardInk(ctx, [{aspect: 2.35, p: [[0.19,2.33], [0.57,2.33]]}], 1050);
+    journalSharing.drawCardInk(ctx, [{aspect: 2.35, p: [[0.19,2.33], [0.57,2.33]]}], 1050);
     points.length === 2 && points.every(([x,y]) => x > 90 && x < 990 && y > 230 && y < 1050)
       && points[1][0] - points[0][0] > 250;
   `);
@@ -200,4 +200,41 @@ test("core brand text colors meet 4.5:1 on their intended surfaces", () => {
       assert.ok(contrast >= 4.5, `${tone} ${token}: ${contrast}`);
     }
   }
+});
+
+test("an old bitmap finishing after a page switch cannot repaint the new canvas", () => {
+  const { run, context } = app();
+  const ready = [];
+  const drawn = [];
+  context.Image = class {
+    addEventListener(type, callback) { ready.push(callback); }
+    naturalWidth = 90;
+    naturalHeight = 70;
+  };
+  context.canvas = {width:900, getContext:() => ({clearRect(){}, drawImage:image => drawn.push(image.src)})};
+  run(`
+    elements.inkCanvas = canvas;
+    currentEntry().ink = "first";
+    journalInk.restoreInk();
+    state.selectedDate = "2025-06-12";
+    currentEntry().ink = "next";
+    journalInk.restoreInk();
+  `);
+  ready[1]();
+  ready[0]();
+  assert.deepEqual(drawn, ["next"]);
+});
+
+test("passive hints cannot replace an undo or appear over unsaved writing", () => {
+  const { run } = app();
+  assert.equal(run(`
+    elements.actionToast = node();
+    elements.actionToast.classList.add("is-visible");
+    const undoProtected = !canShowHint();
+    elements.actionToast.classList.remove("is-visible");
+    hasPendingChanges = true;
+    const editsProtected = !canShowHint();
+    hasPendingChanges = false;
+    undoProtected && editsProtected && canShowHint();
+  `), true);
 });

@@ -1,154 +1,553 @@
 <!doctype html>
 <html lang="zh-CN">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>书店、市集与民宿活动集章卡定制 · 三站集章卡样张｜开页 OpenPages</title>
-<meta name="description" content="给店里做一张三站集章卡。翻看书店、市集、民宿活动样张，按店名和三站任务排版，含高清 PNG 与 A4 双拼 PDF，单店单场试报价 199 元。">
-<meta name="theme-color" content="#f8f5ec">
-<meta name="referrer" content="no-referrer">
-<link rel="canonical" href="https://chennancy596.github.io/openpages/assets/stamps/">
-<meta property="og:type" content="website">
-<meta property="og:url" content="https://chennancy596.github.io/openpages/assets/stamps/">
-<meta property="og:title" content="给店里做一张三站集章卡 · 开页">
-<meta property="og:description" content="从新书台到旧书角，让读者带一张盖满章的书签回家。看看三种活动样张。">
-<meta property="og:image" content="https://chennancy596.github.io/openpages/assets/stamps/preview.jpg">
-<meta property="og:image:alt" content="书店、市集与民宿活动集章卡设计样张">
-<link rel="icon" href="../openpages-mark.svg">
-<style>
-*{box-sizing:border-box}
-:root{--paper:#f8f5ec;--ink:#243f35;--pine:#234f41;--faint:#57675e;--rule:#ced1c1;--rust:#99492f;--song:"Songti SC","STSong","Noto Serif CJK SC","SimSun",serif}
-body{margin:0;background:var(--paper) url(../paper-fiber.png);color:var(--ink);font:16px/1.75 "PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
-a,button{color:inherit;text-underline-offset:4px}
-button{cursor:pointer;font:inherit}
-:focus-visible{outline:3px solid #b36031;outline-offset:4px}
-h1,p,figure{margin:0}
-header,main,footer{width:min(1100px,90%);margin:auto}
-header,footer,.brand,.options,.cost,.ask{display:flex;align-items:center;justify-content:space-between;gap:12px}
-header{min-height:84px;border-bottom:1px solid var(--rule)}
-header a{text-decoration:none;display:flex;align-items:center;min-height:44px;font-size:14px}
-.brand{font:700 20px var(--song);gap:9px;justify-content:flex-start}
-.brand i{font:italic 600 18px Georgia,serif}
-main{display:grid;grid-template-columns:1fr 1.02fr;grid-template-rows:auto auto auto;column-gap:clamp(40px,7vw,104px);padding:42px 0;align-content:center}
-.intro{align-self:end}
-.ordinal{font:italic 17px/1.5 Georgia,serif;color:var(--rust);letter-spacing:.04em}
-.ordinal::before{content:"";display:inline-block;vertical-align:middle;width:38px;border-top:1px solid;margin-right:12px}
-h1{font:700 clamp(40px,4.5vw,58px)/1.24 var(--song);letter-spacing:.05em;margin:.23em 0 .32em}
-h1 span{white-space:nowrap;position:relative}
-h1 span::after{content:"";position:absolute;left:1%;bottom:-1px;width:95%;height:8px;border-top:3px solid #d49d58;border-radius:50%;transform:rotate(-2deg)}
-.options{justify-content:flex-start;gap:10px;margin:20px 0 12px}
-.options button{min-width:85px;border:1px solid #abb6a9;background:#fff9;border-radius:7px;padding:7px 18px;min-height:44px}
-.options button[aria-pressed=true]{color:#fffdf5;background:var(--pine);border-color:var(--pine)}
-.options button:hover{border-color:var(--pine)}
-#story{min-height:3.5em;text-wrap:pretty}
-figure{grid-area:1/2/4/3;align-self:center;min-width:0}
-.board{position:relative;background:radial-gradient(ellipse at 0 0,#ffffff18,transparent 80%),url(../paper-fiber.png),#285244;padding:8% 12%;border-radius:10px;box-shadow:0 8px 18px #25372b13}
-.board::before{content:"";position:absolute;inset:12px;border:1px solid #e8d39d70;border-radius:3px;pointer-events:none}
-.board::after{content:"";width:26%;height:5%;position:absolute;left:37%;top:4%;background:repeating-linear-gradient(-50deg,#aa925223 0 2px,transparent 2px 6px),#f0dfbacc;transform:rotate(-5deg);pointer-events:none}
-.card{display:block;position:relative;aspect-ratio:822/1166;overflow:hidden;background:#fffdf8;transform:rotate(2deg);box-shadow:0 8px 18px #12271c66;cursor:zoom-in}
-.card img{display:block;position:absolute;width:131.39%;height:auto;left:-15.69%;top:-20.41%}
-figcaption{display:flex;justify-content:space-between;gap:8px;margin-top:12px;font-size:13px;color:var(--faint)}
-.offer{align-self:start;border-top:1px dashed #aeb8a8;margin-top:22px;padding-top:13px}
-.cost{justify-content:flex-start;gap:10px;flex-wrap:wrap;font-size:14px}
-.cost b{font:600 34px Georgia,serif;color:var(--rust)}
-.cost span{font-size:13px;color:var(--rust);border:1px solid #b96d50;padding:0 6px;transform:rotate(-3deg);border-radius:4px}
-.offer ul{padding:0;list-style:none;font-size:15px;margin:12px 0 14px}
-li{padding-left:1.25em;position:relative}
-li::before{position:absolute;left:0;content:"·";font-weight:900;color:var(--rust)}
-.note{font-size:13px;color:var(--faint);line-height:1.7}
-.ask{margin:15px 0 10px;background:var(--pine);border-radius:7px;color:#fffdf1;font-weight:600;padding:12px 18px;min-height:52px;text-decoration:none}
-.ask:hover{background:#163f33}
-.ask span{font-size:19px;line-height:1}
-footer{border-top:1px solid var(--rule);padding:19px 0 32px;color:var(--faint);font-size:14px;flex-wrap:wrap}
-footer a{padding:8px 0}
-@media(max-width:800px){
- header,main,footer{width:min(90%,520px)}
- header{min-height:68px}
- .brand{font-size:18px;gap:6px}.brand i{font-size:16px}.brand img{width:29px;height:29px}
- main{display:flex;flex-direction:column;padding:22px 0 28px}
- h1{font-size:clamp(32px,8.7vw,42px)}
- .intro,.offer{width:100%}
- .options{margin:16px 0 10px;gap:8px}.options button{flex:1;padding:7px 10px;min-width:0}
- #story{font-size:15px;min-height:auto}
- figure{width:min(100%,390px);margin-top:18px}
- .board{padding:8% 10%}.board::before{inset:8px}
- .offer{margin-top:16px}
-}
-@media(max-width:380px){h1{font-size:8.4vw}.brand i{display:none}figcaption{font-size:12px}}
-</style>
-</head>
-<body>
-<header>
-  <a class="brand" href="../../"><img src="../openpages-mark.svg" width="34" height="34" alt="">开页 <i>OpenPages</i></a>
-  <a href="../weekend/">免费做旅行票 ↗</a>
-</header>
-<main>
-  <section class="intro">
-    <p class="ordinal" lang="en">OpenPages &nbsp; / &nbsp; Stamp Walk</p>
-    <h1>给店里做一张<br><span>三站集章卡</span></h1>
-    <div class="options" role="group" aria-label="切换活动样张">
-      <button type="button" data-scene="book" aria-pressed="true">书店</button>
-      <button type="button" data-scene="market" aria-pressed="false">市集</button>
-      <button type="button" data-scene="inn" aria-pressed="false">民宿</button>
-    </div>
-    <p id="story" aria-live="polite">读者在新书台领卡，去窗边盖一枚小船章。到旧书角，留一句推荐给下一位读者。</p>
-  </section>
-  <figure>
-    <div class="board">
-      <a class="card" href="book.jpg" target="_blank" rel="noopener noreferrer" aria-label="在新标签页查看完整样张">
-        <img id="sample" src="book.jpg" width="1080" height="1512" alt="书店集章卡，门边的新书台、二楼的靠窗座、旧书交换角">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>书店、市集与民宿活动集章卡定制 · 三站集章卡样张｜开页 OpenPages</title>
+    <meta
+      name="description"
+      content="给店里做一张三站集章卡。翻看书店、市集、民宿活动样张，按店名和三站任务排版，含高清 PNG 与 A4 双拼 PDF，单店单场试报价 199 元。"
+    >
+    <meta name="theme-color" content="#f8f5ec">
+    <meta name="referrer" content="no-referrer">
+    <link rel="canonical" href="https://chennancy596.github.io/openpages/assets/stamps/">
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://chennancy596.github.io/openpages/assets/stamps/">
+    <meta property="og:title" content="给店里做一张三站集章卡 · 开页">
+    <meta property="og:description" content="从新书台到旧书角，让读者带一张盖满章的书签回家。看看三种活动样张。">
+    <meta property="og:image" content="https://chennancy596.github.io/openpages/assets/stamps/preview.jpg">
+    <meta property="og:image:alt" content="书店、市集与民宿活动集章卡设计样张">
+    <link rel="icon" href="../openpages-mark.svg">
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        --paper: #f8f5ec;
+        --ink: #243f35;
+        --pine: #234f41;
+        --faint: #57675e;
+        --rule: #ced1c1;
+        --rust: #99492f;
+        --song: 'Songti SC', 'STSong', 'Noto Serif CJK SC', 'SimSun', serif;
+      }
+      body {
+        margin: 0;
+        background: var(--paper) url(../paper-fiber.png);
+        color: var(--ink);
+        font:
+          16px/1.75 'PingFang SC',
+          'Microsoft YaHei',
+          sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      a,
+      button {
+        color: inherit;
+        text-underline-offset: 4px;
+      }
+      button {
+        cursor: pointer;
+        font: inherit;
+      }
+      :focus-visible {
+        outline: 3px solid #b36031;
+        outline-offset: 4px;
+      }
+      h1,
+      p,
+      figure {
+        margin: 0;
+      }
+      header,
+      main,
+      footer {
+        width: min(1100px, 90%);
+        margin: auto;
+      }
+      header,
+      footer,
+      .brand,
+      .options,
+      .cost,
+      .ask {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      header {
+        min-height: 84px;
+        border-bottom: 1px solid var(--rule);
+      }
+      header a {
+        text-decoration: none;
+        display: flex;
+        align-items: center;
+        min-height: 44px;
+        font-size: 14px;
+      }
+      .brand {
+        font: 700 20px var(--song);
+        gap: 9px;
+        justify-content: flex-start;
+      }
+      .brand i {
+        font:
+          italic 600 18px Georgia,
+          serif;
+      }
+      main {
+        display: grid;
+        grid-template-columns: 1fr 1.02fr;
+        grid-template-rows: auto auto auto;
+        column-gap: clamp(40px, 7vw, 104px);
+        padding: 42px 0;
+        align-content: center;
+      }
+      .intro {
+        align-self: end;
+      }
+      .ordinal {
+        font:
+          italic 17px/1.5 Georgia,
+          serif;
+        color: var(--rust);
+        letter-spacing: 0.04em;
+      }
+      .ordinal::before {
+        content: '';
+        display: inline-block;
+        vertical-align: middle;
+        width: 38px;
+        border-top: 1px solid;
+        margin-right: 12px;
+      }
+      h1 {
+        font: 700 clamp(40px, 4.5vw, 58px) / 1.24 var(--song);
+        letter-spacing: 0.05em;
+        margin: 0.23em 0 0.32em;
+      }
+      h1 span {
+        white-space: nowrap;
+        position: relative;
+      }
+      h1 span::after {
+        content: '';
+        position: absolute;
+        left: 1%;
+        bottom: -1px;
+        width: 95%;
+        height: 8px;
+        border-top: 3px solid #d49d58;
+        border-radius: 50%;
+        transform: rotate(-2deg);
+      }
+      .options {
+        justify-content: flex-start;
+        gap: 10px;
+        margin: 20px 0 12px;
+      }
+      .options button {
+        min-width: 85px;
+        border: 1px solid #abb6a9;
+        background: #fff9;
+        border-radius: 7px;
+        padding: 7px 18px;
+        min-height: 44px;
+      }
+      .options button[aria-pressed='true'] {
+        color: #fffdf5;
+        background: var(--pine);
+        border-color: var(--pine);
+      }
+      .options button:hover {
+        border-color: var(--pine);
+      }
+      #story {
+        min-height: 3.5em;
+        text-wrap: pretty;
+      }
+      figure {
+        grid-area: 1/2/4/3;
+        align-self: center;
+        min-width: 0;
+      }
+      .board {
+        position: relative;
+        background: radial-gradient(ellipse at 0 0, #ffffff18, transparent 80%), url(../paper-fiber.png), #285244;
+        padding: 8% 12%;
+        border-radius: 10px;
+        box-shadow: 0 8px 18px #25372b13;
+      }
+      .board::before {
+        content: '';
+        position: absolute;
+        inset: 12px;
+        border: 1px solid #e8d39d70;
+        border-radius: 3px;
+        pointer-events: none;
+      }
+      .board::after {
+        content: '';
+        width: 26%;
+        height: 5%;
+        position: absolute;
+        left: 37%;
+        top: 4%;
+        background: repeating-linear-gradient(-50deg, #aa925223 0 2px, transparent 2px 6px), #f0dfbacc;
+        transform: rotate(-5deg);
+        pointer-events: none;
+      }
+      .card {
+        display: block;
+        position: relative;
+        aspect-ratio: 822/1166;
+        overflow: hidden;
+        background: #fffdf8;
+        transform: rotate(2deg);
+        box-shadow: 0 8px 18px #12271c66;
+        cursor: zoom-in;
+      }
+      .card img {
+        display: block;
+        position: absolute;
+        width: 131.39%;
+        height: auto;
+        left: -15.69%;
+        top: -20.41%;
+      }
+      figcaption {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        margin-top: 12px;
+        font-size: 13px;
+        color: var(--faint);
+      }
+      .offer {
+        align-self: start;
+        border-top: 1px dashed #aeb8a8;
+        margin-top: 22px;
+        padding-top: 13px;
+      }
+      .cost {
+        justify-content: flex-start;
+        gap: 10px;
+        flex-wrap: wrap;
+        font-size: 14px;
+      }
+      .cost b {
+        font:
+          600 34px Georgia,
+          serif;
+        color: var(--rust);
+      }
+      .cost span {
+        font-size: 13px;
+        color: var(--rust);
+        border: 1px solid #b96d50;
+        padding: 0 6px;
+        transform: rotate(-3deg);
+        border-radius: 4px;
+      }
+      .offer ul {
+        padding: 0;
+        list-style: none;
+        font-size: 15px;
+        margin: 12px 0 14px;
+      }
+      li {
+        padding-left: 1.25em;
+        position: relative;
+      }
+      li::before {
+        position: absolute;
+        left: 0;
+        content: '·';
+        font-weight: 900;
+        color: var(--rust);
+      }
+      .note {
+        font-size: 13px;
+        color: var(--faint);
+        line-height: 1.7;
+      }
+      .ask {
+        margin: 15px 0 10px;
+        background: var(--pine);
+        border-radius: 7px;
+        color: #fffdf1;
+        font-weight: 600;
+        padding: 12px 18px;
+        min-height: 52px;
+        text-decoration: none;
+      }
+      .ask:hover {
+        background: #163f33;
+      }
+      .ask span {
+        font-size: 19px;
+        line-height: 1;
+      }
+      footer {
+        border-top: 1px solid var(--rule);
+        padding: 19px 0 32px;
+        color: var(--faint);
+        font-size: 14px;
+        flex-wrap: wrap;
+      }
+      footer a {
+        padding: 8px 0;
+      }
+      @media (max-width: 800px) {
+        header,
+        main,
+        footer {
+          width: min(90%, 520px);
+        }
+        header {
+          min-height: 68px;
+        }
+        .brand {
+          font-size: 18px;
+          gap: 6px;
+        }
+        .brand i {
+          font-size: 16px;
+        }
+        .brand img {
+          width: 29px;
+          height: 29px;
+        }
+        main {
+          display: flex;
+          flex-direction: column;
+          padding: 22px 0 28px;
+        }
+        h1 {
+          font-size: clamp(32px, 8.7vw, 42px);
+        }
+        .intro,
+        .offer {
+          width: 100%;
+        }
+        .options {
+          margin: 16px 0 10px;
+          gap: 8px;
+        }
+        .options button {
+          flex: 1;
+          padding: 7px 10px;
+          min-width: 0;
+        }
+        #story {
+          font-size: 15px;
+          min-height: auto;
+        }
+        figure {
+          width: min(100%, 390px);
+          margin-top: 18px;
+        }
+        .board {
+          padding: 8% 10%;
+        }
+        .board::before {
+          inset: 8px;
+        }
+        .offer {
+          margin-top: 16px;
+        }
+      }
+      @media (max-width: 380px) {
+        h1 {
+          font-size: 8.4vw;
+        }
+        .brand i {
+          display: none;
+        }
+        figcaption {
+          font-size: 12px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="../../">
+        <img src="../openpages-mark.svg" width="34" height="34" alt="">
+        开页
+        <i>OpenPages</i>
       </a>
-    </div>
-    <figcaption><span>虚构样张 · 仅作设计示例</span><a id="large" href="book.jpg" target="_blank" rel="noopener noreferrer">查看大图 ↗</a></figcaption>
-  </figure>
-  <section class="offer" aria-label="定制范围与公开询价">
-    <div class="cost"><b>¥199</b> 一店一场 <span>试报价</span></div>
-    <ul>
-      <li>沿用插画，定制店名、主题和三站任务。</li>
-      <li>交付高清 PNG 和 A4 双拼 PDF，含一次改字。</li>
-      <li>一张 A4 印两张卡，店方试印、备章。</li>
-    </ul>
-    <p class="note">请先核实路线和盖章点。费用不含印刷、邮寄、印章制作或新绘插图。印量、使用范围、总价和交期另行确认。</p>
-    <a id="ask" class="ask" href="https://github.com/chennancy596/openpages/issues/new?title=集章卡询价" target="_blank" rel="noopener noreferrer" aria-describedby="privacy">去 GitHub 公开询价<span aria-hidden="true">↗</span></a>
-    <p id="privacy" class="note">需登录 GitHub，用户名和留言会公开。只写活动类型和预计份数，别留联系方式、地址、付款信息或内部文件。核对后点 Create 才会发布。询价不会下单或扣款。</p>
-  </section>
-</main>
-<footer><span>开页 · 纸上小活动</span><a href="../../">打开免费电子手帐 →</a></footer>
-<script>
-'use strict';
-const stories = {
-  book: [document.querySelector('#story').textContent, '门边的新书台、二楼的靠窗座、旧书交换角'],
-  market: ['在试笔桌用一支陌生的颜色写下日期，去印章摊盖个章。路过慢邮筒时，给下次来逛的自己留一句话。', '试笔桌、印章摊、慢邮筒'],
-  inn: ['住客从前台领卡，经过老樟树，到桥边喝一杯茶。去巷尾的邮局盖完最后一枚章，沿河走回小院。', '院门口的老樟树、石桥边的茶铺、巷尾的邮局']
-};
-const sources = new Map([['#ticket', '旅行纪念票'], ['#journal', '电子手帐'], ['#repo', '项目说明']]);
-const buttons = document.querySelectorAll('[data-scene]');
-function choose(button) {
-  const key = button.dataset.scene;
-  const label = button.textContent;
-  for (const tab of buttons) tab.setAttribute('aria-pressed', String(tab === button));
-  const image = document.querySelector('#sample');
-  image.src = key + '.jpg';
-  image.alt = label + '集章卡，' + stories[key][1];
-  document.querySelector('.card').href = document.querySelector('#large').href = image.src;
-  document.querySelector('#story').textContent = stories[key][0];
-  const inquiry = new URL('https://github.com/chennancy596/openpages/issues/new');
-  inquiry.searchParams.set('title', '集章卡询价 · ' + label);
-  inquiry.searchParams.set('body', [
-    '活动类型　' + label,
-    '预计份数　待定',
-    '',
-    '想了解这场活动的排版费用和可安排的时间。',
-    '',
-    '参考样张　' + label + ' · 入口　' + (sources.get(location.hash) || '直接访问'),
-    '<!-- 公开留言，请勿填写联系方式、地址、付款信息或内部资料。询价不会下单。 -->'
-  ].join('\n'));
-  document.querySelector('#ask').href = inquiry.href;
-}
-for (const button of buttons) button.addEventListener('click', () => choose(button));
-const refresh = () => choose(document.querySelector('[data-scene][aria-pressed="true"]'));
-window.addEventListener('hashchange', refresh);
-refresh();
-</script>
-</body>
+      <a href="../weekend/">免费做旅行票 ↗</a>
+    </header>
+    <main>
+      <section class="intro">
+        <p class="ordinal" lang="en">OpenPages &nbsp; / &nbsp; Stamp Walk</p>
+        <h1>
+          给店里做一张
+          <br>
+          <span>三站集章卡</span>
+        </h1>
+        <div class="options" role="group" aria-label="切换活动样张">
+          <button type="button" data-scene="book" aria-pressed="true">书店</button>
+          <button type="button" data-scene="market" aria-pressed="false">市集</button>
+          <button type="button" data-scene="inn" aria-pressed="false">民宿</button>
+        </div>
+        <p id="story" aria-live="polite">
+          读者在新书台领卡，去窗边盖一枚小船章。到旧书角，留一句推荐给下一位读者。
+        </p>
+      </section>
+      <figure>
+        <div class="board">
+          <a
+            class="card"
+            href="book.jpg"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="在新标签页查看完整样张"
+          >
+            <img
+              id="sample"
+              src="book.jpg"
+              width="1080"
+              height="1512"
+              alt="书店集章卡，门边的新书台、二楼的靠窗座、旧书交换角"
+            >
+          </a>
+        </div>
+        <figcaption>
+          <span>虚构样张 · 仅作设计示例</span>
+          <a id="large" href="book.jpg" target="_blank" rel="noopener noreferrer">查看大图 ↗</a>
+        </figcaption>
+      </figure>
+      <section class="offer" aria-label="定制范围与公开询价">
+        <div class="cost">
+          <b>¥199</b> 一店一场 <span>试报价</span>
+        </div>
+        <ul>
+          <li>沿用插画，定制店名、主题和三站任务。</li>
+          <li>交付高清 PNG 和 A4 双拼 PDF，含一次改字。</li>
+          <li>一张 A4 印两张卡，店方试印、备章。</li>
+        </ul>
+        <p class="note">
+          请先核实路线和盖章点。费用不含印刷、邮寄、印章制作或新绘插图。印量、使用范围、总价和交期另行确认。
+        </p>
+        <a
+          id="ask"
+          class="ask"
+          href="https://github.com/chennancy596/openpages/issues/new?title=集章卡询价"
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-describedby="privacy"
+        >
+          去 GitHub 公开询价
+          <span aria-hidden="true">↗</span>
+        </a>
+        <p id="privacy" class="note">
+          需登录
+          GitHub，用户名和留言会公开。只写活动类型和预计份数，别留联系方式、地址、付款信息或内部文件。核对后点
+          Create 才会发布。询价不会下单或扣款。
+        </p>
+      </section>
+    </main>
+    <footer>
+      <span>开页 · 纸上小活动</span>
+      <a href="../../">打开免费电子手帐 →</a>
+    </footer>
+    <script>
+      'use strict';
+      const story = document.querySelector('#story');
+      const image = document.querySelector('#sample');
+      const large = document.querySelector('#large');
+      const card = document.querySelector('.card');
+      const ask = document.querySelector('#ask');
+      const buttons = [...document.querySelectorAll('[data-scene]')];
+
+      const scenes = {
+        book: { story: story.textContent.trim(), stops: '门边的新书台、二楼的靠窗座、旧书交换角' },
+        market: {
+          story: '在试笔桌用一支陌生的颜色写下日期，去印章摊盖个章。路过慢邮筒时，给下次来逛的自己留一句话。',
+          stops: '试笔桌、印章摊、慢邮筒',
+        },
+        inn: {
+          story: '住客从前台领卡，经过老樟树，到桥边喝一杯茶。去巷尾的邮局盖完最后一枚章，沿河走回小院。',
+          stops: '院门口的老樟树、石桥边的茶铺、巷尾的邮局',
+        },
+      };
+      // Never put an arbitrary incoming URL or fragment in the public issue.
+      const sources = new Map([
+        ['#ticket', '旅行纪念票'],
+        ['#journal', '电子手帐'],
+        ['#repo', '项目说明'],
+      ]);
+      function updateInquiry() {
+        const label = selected.textContent.trim();
+        const source = sources.get(location.hash) || '直接访问';
+        const url = new URL('https://github.com/chennancy596/openpages/issues/new');
+        url.searchParams.set('title', '集章卡询价 · ' + label);
+        url.searchParams.set(
+          'body',
+          [
+            '活动类型　' + label,
+            '预计份数　待定',
+            '',
+            '想了解这场活动的排版费用和可安排的时间。',
+            '',
+            '参考样张　' + label + ' · 入口　' + source,
+            '<!-- 公开留言，请勿填写联系方式、地址、付款信息或内部资料。询价不会下单。 -->',
+          ].join('\n'),
+        );
+        ask.href = url.href;
+      }
+
+      function choose(button) {
+        if (button === selected) return;
+        selected = button;
+        for (const tab of buttons) tab.setAttribute('aria-pressed', String(tab === selected));
+        const key = selected.dataset.scene;
+        const scene = scenes[key];
+        image.src = key + '.jpg';
+        image.alt = selected.textContent.trim() + '集章卡，' + scene.stops;
+        card.href = image.src;
+        large.href = image.src;
+        story.textContent = scene.story;
+        updateInquiry();
+      }
+
+      function navigate(event) {
+        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        const index = buttons.indexOf(event.currentTarget);
+        const last = buttons.length - 1;
+        let target;
+        switch (event.key) {
+          case 'ArrowLeft':
+            target = index === 0 ? last : index - 1;
+            break;
+          case 'ArrowRight':
+            target = index === last ? 0 : index + 1;
+            break;
+          case 'Home':
+            target = 0;
+            break;
+          case 'End':
+            target = last;
+            break;
+          default:
+            return;
+        }
+        event.preventDefault();
+        buttons[target].focus();
+        choose(buttons[target]);
+      }
+
+      let selected = document.querySelector('[data-scene][aria-pressed="true"]');
+      for (const button of buttons) {
+        button.addEventListener('click', () => choose(button));
+        button.addEventListener('keydown', navigate);
+      }
+      window.addEventListener('hashchange', updateInquiry);
+      updateInquiry();
+    </script>
+  </body>
 </html>

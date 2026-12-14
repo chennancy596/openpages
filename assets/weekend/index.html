@@ -1,169 +1,801 @@
 <!doctype html>
 <html lang="zh-CN">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>旅行纪念车票生成器 · 免费制作城市漫步路线卡｜开页 OpenPages</title>
-<meta name="description" content="输入出发地、目的地和沿途三站，把周末行程做成一张手帐车票。可保存高清 PNG，打印后贴进手帐。免注册，不上传你的行程。">
-<meta name="theme-color" content="#f5f1e6">
-<link rel="canonical" href="https://chennancy596.github.io/openpages/assets/weekend/">
-<meta property="og:title" content="周末小旅行 · 做一张自己的纪念车票">
-<meta property="og:description" content="三站路，一句旅行小记。打开浏览器就能做，不用注册。">
-<meta property="og:image" content="https://chennancy596.github.io/openpages/assets/weekend/preview.jpg">
-<link rel="icon" href="../openpages-mark.svg">
-<style>
-*{box-sizing:border-box}
-:root{--pine:#254b3d;--ink:#293d33;--note:#606c61;--line:#d6d4c6;--red:#a44a32;--page:#f8f5ec;--serif:"Songti SC","Noto Serif CJK SC","STSong","SimSun",serif}
-body{margin:0;background:var(--page);color:var(--ink);font:15px/1.6 "PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
-a{color:var(--pine);text-underline-offset:4px}
-button,input{font:inherit;color:inherit}button{cursor:pointer}button:disabled{opacity:.6}
-:focus-visible{outline:3px solid #ac693b;outline-offset:3px}
-header,main,footer{max-width:1184px;margin:auto;padding:0 32px}
-header,footer,nav,.two,.destination,.actions{display:flex;justify-content:space-between;align-items:center;gap:12px}
-header{height:92px}
-header a{text-decoration:none}
-.brand{display:flex;align-items:center;font:600 19px var(--serif);letter-spacing:2px;gap:11px}
-.brand small{font:19px Baskerville,Georgia,serif;letter-spacing:.3px;margin-left:-4px}
-.return{font-size:14px}
-main{display:grid;grid-template-columns:minmax(310px,4fr) minmax(416px,6fr);gap:clamp(28px,5vw,78px);align-items:center;padding-top:22px;padding-bottom:45px}
-.intro{font:italic 17px Georgia,serif;color:#9e563e}
-h1{font:600 clamp(30px,3.2vw,43px)/1.4 var(--serif);letter-spacing:2px;margin:10px 0}
-p{margin:0} .sub{color:var(--note);font-size:14px}
-form{margin-top:23px}
-nav{justify-content:start;gap:9px;margin-bottom:19px;flex-wrap:wrap}
-nav button,.ghost{padding:5px 16px;font-size:14px;border:1px solid #cecfc1;background:transparent;border-radius:50px}
-nav button[aria-pressed=true]{background:#e2ebdf;color:#204435;border-color:#aabbab}
-label{display:block;font-size:13px;font-weight:500;color:#475d4f}
-.two label,.destination label{flex:1;min-width:0}
-input{display:block;width:100%;font-size:16px;border:0;border-bottom:1px solid #c8cabc;background:none;border-radius:0;padding:7px 2px 9px;color:#203b2f;min-width:0}
-input:focus{outline:none;border-color:var(--red);box-shadow:0 1px var(--red)}
-.two,.destination,.memo{margin-top:16px}
-.destination span{align-self:flex-end;margin-bottom:9px;color:var(--red)}
-.list{margin-top:16px}
-.list label{display:flex;align-items:center;gap:12px}
-.list b{font:italic 16px Georgia,serif;color:var(--red)}
-.list label input{flex:1}
-.reset{background:none;border:0;text-decoration:underline;text-underline-offset:3px;font-size:13px;color:var(--note);padding:8px;white-space:nowrap}
-.hs{display:flex;justify-content:space-between;align-items:center;gap:10px}
-.preview{position:relative;isolation:isolate;display:flex;align-items:center;flex-direction:column;padding:40px 24px 24px;background:#e1e6dc;border-radius:7px;overflow:hidden}
-.preview:before{content:"";position:absolute;inset:0;background:linear-gradient(115deg,#314f3c17 3%,#c3c7ad10 16%,#fff4 40%,#fff0 50%,#556a5a20 90%),url('../paper-fiber.png');opacity:.42;mix-blend-mode:multiply;z-index:-1}
-canvas{width:min(100%,478px);height:auto;display:block;box-shadow:0 16px 28px -13px #3c3c3266,0 1px 2px #25312425;background:#fffdf8;border-radius:3px}
-.actions{justify-content:center;flex-wrap:wrap;margin-top:26px;gap:9px}
-.actions button{border-radius:5px;font-size:14px;padding:10px 17px;background:#ffffffa1;border:1px solid #bcc7b7}
-.actions button.main{background:var(--pine);color:white;border-color:var(--pine);padding-inline:25px}
-.actions .main:hover{background:#1b3c31}.actions button:not(.main):hover{background:white}
-#msg{font-size:13px;color:#4d6253;text-align:center;margin-top:13px;max-width:100%;overflow-wrap:anywhere}
-footer{padding-bottom:30px;align-items:start;font-size:13px;color:var(--note)}footer a{white-space:nowrap}
-@media(max-width:840px){main{display:flex;flex-direction:column;align-items:stretch;gap:0;max-width:640px;padding-top:7px;padding-bottom:22px}header,footer{max-width:640px}header{height:66px}h1{margin-top:3px;font-size:30px}.intro{font-size:14px}.preview{order:1;padding:20px 20px 15px;margin-top:19px}.editor{display:contents}.heading{order:0}form{order:2;margin-top:15px}.preview canvas{max-width:390px}nav{margin-bottom:9px}.actions{margin-top:20px}.actions button,.actions button.main{padding:10px 14px}footer{flex-wrap:wrap}.hs{align-items:baseline}.list label input{padding:10px 2px}header,main,footer{padding-left:18px;padding-right:18px}.brand{font-size:17px}.brand small{font-size:16px}.brand img{width:30px;height:30px}}
-@media(max-width:460px){.sub{font-size:13px}.actions{gap:6px}.actions button,.actions button.main{font-size:13px;padding:9px 10px}nav button{padding:6px 12px}.preview{padding:17px 12px 12px}.return{font-size:13px}#msg{font-size:12px;margin-top:11px}}
-@media print{@page{size:A4;margin:12mm}header,footer,.editor,.heading,.actions,#msg,form,.preview:before{display:none!important}body,.preview,main{display:block;background:white;margin:0;padding:0}.preview canvas{width:125mm;max-width:100%;box-shadow:none;border:1px solid #ddd;margin:0 auto}}
-.return-preview{display:none}
-@media screen{
- .stamps{border-top:1px dashed #bac1af;padding:16px 0;margin:4px 0 0;flex-basis:100%;display:flex;gap:6px 18px;align-items:center;flex-wrap:wrap}
- .stamps a{padding:8px 0;font-size:14px;font-weight:600}
- footer{flex-wrap:wrap;align-items:baseline}
-}
-@media screen and (max-width:840px){.return-preview{display:block;border:1px solid #b4bca9;background:#e9ede4;color:#244536;width:100%;padding:11px;border-radius:5px;margin-top:20px}}
-</style></head>
-<body>
-<header><a href="../../" class="brand"><img src="../openpages-mark.svg" width="34" height="34" alt="">开页 <small>OpenPages</small></a><a class="return" href="../../">打开电子手帐 ↗</a></header>
-<main>
-<section class="editor">
-<div class="heading">
-<div class="intro" lang="en">Postcards from the weekend</div>
-<h1>做一张旅行纪念票</h1>
-<p class="sub">选个样式，填上沿途三站。保存后，贴进你的手帐。</p>
-</div>
-<form id="trip" autocomplete="off">
-<div class="hs"><nav aria-label="车票样式"><button type="button" aria-pressed="true">水巷</button><button type="button" aria-pressed="false">秋山</button><button type="button" aria-pressed="false">蓝调</button></nav><button type="button" class="reset" id="reset">恢复示例</button></div>
-<div class="destination"><label>从哪里出发<input id="start" maxlength="12" value="杭州"></label><span aria-hidden="true">→</span><label>想去哪里<input id="end" maxlength="12" value="苏州"></label></div>
-<div class="two"><label>出发日期<input id="date" type="date" min="1900-01-01" max="2199-12-31"></label><label>同行人（可选）<input id="who" maxlength="14" placeholder="可以只写昵称"></label></div>
-<div class="list"><span class="sub">沿途三站</span><label><b>01</b><input id="one" aria-label="第一站" maxlength="14" value="平江路"></label><label><b>02</b><input id="two" aria-label="第二站" maxlength="14" value="双塔市集"></label><label><b>03</b><input id="three" aria-label="第三站" maxlength="14" value="网师园"></label></div>
-<label class="memo">旅行小记<input id="line" maxlength="30" value="走过三座桥，又绕回了第一座桥。"></label>
-<button class="return-preview" type="button" id="reviewTicket">查看并保存我的票 ↑</button>
-</form></section>
-<section class="preview" aria-label="纪念票预览">
-<canvas id="ticket" width="1800" height="1710" aria-label="你的纪念票"></canvas>
-<div class="actions"><button type="button" class="main" id="save" disabled>保存高清图片</button><button type="button" id="print" disabled>打印</button><button type="button" id="link">复制工具网址</button></div>
-<p id="msg" role="status">行程只在本页生成，复制的网址不含填写内容。</p>
-</section>
-</main>
-<footer><p>出发前可以做路线卡，回来后把它当作票根。内容不会上传，离开页面前请先保存图片。</p><a href="../../">去开页写旅行日记 →</a>
-<div class="stamps">在筹备书店、市集或民宿活动？<a href="../stamps/#ticket" target="_blank" rel="noopener noreferrer">看看三站集章卡定制样张 ↗</a></div>
-</footer>
-<script>
-'use strict';
-const $ = id => document.getElementById(id);
-const canvas=$('ticket'),g=canvas.getContext('2d'),pic=new Image();
-const choices=[...document.querySelectorAll('nav button')];
-const themes=[['#264e3d','#b15134','#f6efdb','none'],['#723e2d','#a75325','#f8e7cc','sepia(.82) saturate(1.55) hue-rotate(338deg)'],['#214961','#984f49','#e6eceb','saturate(.7) hue-rotate(77deg)']];
-const serif='"Songti SC","STSong","SimSun","Noto Serif CJK SC",serif',latin='Georgia,serif';
-let theme=0,ready=false;
-const text=(s,x,y,size,col,f=serif,align='left',max=548,weight=500)=>{
-  g.font=weight+' '+size+'px '+f;g.textAlign=align;g.fillStyle=col;
-  let w=g.measureText(s).width;
-  if(w>max)g.font=weight+' '+(size*max/w)+'px '+f;
-  g.fillText(s,x,y);
-};
-function rule(x,y,X,Y,col,dash=[]){g.strokeStyle=col;g.lineWidth=1;g.setLineDash(dash);g.beginPath();g.moveTo(x,y);g.lineTo(X,Y);g.stroke();g.setLineDash([])}
-function value(id){return $(id).value.trim()}
-const fmt=s=>String(s).padStart(2,'0');
-function render(){
-  const [pine,clay,cream,filter]=themes[theme];
-  const a=value('start')||'出发地',b=value('end')||'目的地',d=value('date').replace(/-/g,'.')||'日期待定',p=value('who');
-  const stops=['one','two','three'].map(value),diary=value('line');
-  g.setTransform(3,0,0,3,0,0);g.fillStyle='#fffdf6';g.fillRect(0,0,600,570);
-  g.strokeStyle='#c6c9b8';g.lineWidth=.8;g.strokeRect(13,13,574,544);
-  text('开页  /  OpenPages',34,49,16,pine,serif,'left',216,600);
-  text('W E E K E N D    T I C K E T',566,48,12,clay,latin,'right',260);
-  if(ready){g.save();g.filter=filter;g.drawImage(pic,34,69,532,159);g.restore()}
-  g.fillStyle=cream;g.fillRect(34,244,532,101);
-  text(a,157,303,36,pine,serif,'center',206,600);text(b,443,303,36,pine,serif,'center',206,600);
-  rule(273,290,327,290,clay);rule(316,284,327,290,clay);rule(316,296,327,290,clay);
-  text(d,157,331,15,pine,latin,'center',207);
-  text(p?'与 '+p+' 同行':'旅行纪念票',443,331,14,pine,serif,'center',215);
-  rule(15,368,585,368,'#929c91',[5,5]);
-  for(let i=0;i<3;i++){
-    const x=122+i*178;
-    text('0'+(i+1),x,403,14,clay,latin,'center');text(stops[i]||'·',x,435,19,pine,serif,'center',163,600);
-    if(i!==2)rule(x+89,394,x+89,436,'#dadace');
-  }
-  rule(36,456,564,456,'#ccd0bf');
-  const msg=Array.from(diary),half=msg.length>19?Math.ceil(msg.length/2):msg.length;
-  if(msg.length)text(msg.slice(0,half).join(''),300,msg.length>half?485:499,19,pine,serif,'center',514,580);
-  if(msg.length>half)text(msg.slice(half).join(''),300,511,19,pine,serif,'center',514,580);
-  text('O P E N P A G E S',36,542,11,pine,latin);
-  text('仅作纪念  ·  非乘车凭证',564,542,12,clay,serif,'right');
-  canvas.setAttribute('aria-label',[a+'到'+b,d,p,...stops,diary].filter(Boolean).join('，'));
-}
-function reset(){
-  HTMLFormElement.prototype.reset.call($('trip'));const date=new Date();date.setDate(date.getDate()+(6-date.getDay())%7);
-  $('date').value=[date.getFullYear(),fmt(date.getMonth()+1),fmt(date.getDate())].join('-');
-  choose(0)
-}
-function choose(i){theme=i;choices.forEach((b,k)=>b.setAttribute('aria-pressed',String(i===k)));render()}
-choices.forEach((b,i)=>b.onclick=()=>choose(i));
-$('trip').onsubmit=e=>e.preventDefault();
-$('trip').oninput=()=>{render();$('msg').textContent='离开页面前请保存。图片包含你填写的内容。'};
-$('reset').onclick=()=>{reset();$('msg').textContent='已恢复示例。'};
-$('save').onclick=()=>{
-  try{canvas.toBlob(blob=>{
-    if(!blob){$('msg').textContent='未能保存，请用打印功能保存为 PDF。';return}
-    const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download='开页-旅行纪念票.png';a.click();setTimeout(()=>URL.revokeObjectURL(u),60000);
-    $('msg').textContent='如未下载，可使用打印功能保存为 PDF。'
-  },'image/png')}catch{$('msg').textContent='当前浏览器不支持保存图片，请使用打印功能。'}
-};
-$('print').onclick=()=>window.print();
-$('link').onclick=async()=>{
-  const u=document.querySelector('link[rel=canonical]').href;
-  try{await navigator.clipboard.writeText(u);$('msg').textContent='已复制工具网址，不含行程。'}
-  catch{$('msg').textContent='可长按或选择复制 '+u}
-};
-$('reviewTicket').onclick=()=>{canvas.scrollIntoView({block:'start'});$('save').focus({preventScroll:true})};
-pic.onload=()=>{ready=true;render();$('save').disabled=$('print').disabled=false};
-pic.onerror=()=>{$('msg').textContent='插画加载失败，请刷新页面。'};
-if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  navigator.serviceWorker.register('../../service-worker.js',{updateViaCache:'none'}).catch(()=>{});
-}
-reset();pic.src='./journey.svg';
-</script></body></html>
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>旅行纪念车票生成器 · 免费制作城市漫步路线卡｜开页 OpenPages</title>
+    <meta
+      name="description"
+      content="输入出发地、目的地和沿途三站，把周末行程做成一张手帐车票。可保存高清 PNG，打印后贴进手帐。免注册，不上传你的行程。"
+    >
+    <meta name="theme-color" content="#f5f1e6">
+    <link rel="canonical" href="https://chennancy596.github.io/openpages/assets/weekend/">
+    <meta property="og:title" content="周末小旅行 · 做一张自己的纪念车票">
+    <meta property="og:description" content="三站路，一句旅行小记。打开浏览器就能做，不用注册。">
+    <meta property="og:image" content="https://chennancy596.github.io/openpages/assets/weekend/preview.jpg">
+    <link rel="icon" href="../openpages-mark.svg">
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        --pine: #254b3d;
+        --ink: #293d33;
+        --note: #606c61;
+        --line: #d6d4c6;
+        --red: #a44a32;
+        --page: #f8f5ec;
+        --serif: 'Songti SC', 'Noto Serif CJK SC', 'STSong', 'SimSun', serif;
+      }
+      body {
+        margin: 0;
+        background: var(--page);
+        color: var(--ink);
+        font:
+          15px/1.6 'PingFang SC',
+          'Microsoft YaHei',
+          sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      a {
+        color: var(--pine);
+        text-underline-offset: 4px;
+      }
+      button,
+      input {
+        font: inherit;
+        color: inherit;
+      }
+      button {
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.6;
+      }
+      :focus-visible {
+        outline: 3px solid #ac693b;
+        outline-offset: 3px;
+      }
+      header,
+      main,
+      footer {
+        max-width: 1184px;
+        margin: auto;
+        padding: 0 32px;
+      }
+      header,
+      footer,
+      nav,
+      .two,
+      .destination,
+      .actions {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+      }
+      header {
+        height: 92px;
+      }
+      header a {
+        text-decoration: none;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        font: 600 19px var(--serif);
+        letter-spacing: 2px;
+        gap: 11px;
+      }
+      .brand small {
+        font:
+          19px Baskerville,
+          Georgia,
+          serif;
+        letter-spacing: 0.3px;
+        margin-left: -4px;
+      }
+      .return {
+        font-size: 14px;
+      }
+      main {
+        display: grid;
+        grid-template-columns: minmax(310px, 4fr) minmax(416px, 6fr);
+        gap: clamp(28px, 5vw, 78px);
+        align-items: center;
+        padding-top: 22px;
+        padding-bottom: 45px;
+      }
+      .intro {
+        font:
+          italic 17px Georgia,
+          serif;
+        color: #9e563e;
+      }
+      h1 {
+        font: 600 clamp(30px, 3.2vw, 43px) / 1.4 var(--serif);
+        letter-spacing: 2px;
+        margin: 10px 0;
+      }
+      p {
+        margin: 0;
+      }
+      .sub {
+        color: var(--note);
+        font-size: 14px;
+      }
+      form {
+        margin-top: 23px;
+      }
+      nav {
+        justify-content: start;
+        gap: 9px;
+        margin-bottom: 19px;
+        flex-wrap: wrap;
+      }
+      nav button {
+        padding: 5px 16px;
+        font-size: 14px;
+        border: 1px solid #cecfc1;
+        background: transparent;
+        border-radius: 50px;
+      }
+      nav button[aria-pressed='true'] {
+        background: #e2ebdf;
+        color: #204435;
+        border-color: #aabbab;
+      }
+      label {
+        display: block;
+        font-size: 13px;
+        font-weight: 500;
+        color: #475d4f;
+      }
+      .two label,
+      .destination label {
+        flex: 1;
+        min-width: 0;
+      }
+      input {
+        display: block;
+        width: 100%;
+        font-size: 16px;
+        border: 0;
+        border-bottom: 1px solid #c8cabc;
+        background: none;
+        border-radius: 0;
+        padding: 7px 2px 9px;
+        color: #203b2f;
+        min-width: 0;
+      }
+      input:focus {
+        outline: none;
+        border-color: var(--red);
+        box-shadow: 0 1px var(--red);
+      }
+      .two,
+      .destination,
+      .memo,
+      .list {
+        margin-top: 16px;
+      }
+      .destination span {
+        align-self: flex-end;
+        margin-bottom: 9px;
+        color: var(--red);
+      }
+
+      .list label {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .list b {
+        font:
+          italic 16px Georgia,
+          serif;
+        color: var(--red);
+      }
+      .list label input {
+        flex: 1;
+      }
+      .reset {
+        background: none;
+        border: 0;
+        text-decoration: underline;
+        text-underline-offset: 3px;
+        font-size: 13px;
+        color: var(--note);
+        padding: 8px;
+        white-space: nowrap;
+      }
+      .hs {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 10px;
+      }
+      .preview {
+        position: relative;
+        isolation: isolate;
+        display: flex;
+        align-items: center;
+        flex-direction: column;
+        padding: 40px 24px 24px;
+        background: #e1e6dc;
+        border-radius: 7px;
+        overflow: hidden;
+      }
+      .preview:before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background:
+          linear-gradient(115deg, #314f3c17 3%, #c3c7ad10 16%, #fff4 40%, #fff0 50%, #556a5a20 90%),
+          url('../paper-fiber.png');
+        opacity: 0.42;
+        mix-blend-mode: multiply;
+        z-index: -1;
+      }
+      canvas {
+        width: min(100%, 478px);
+        height: auto;
+        display: block;
+        box-shadow:
+          0 16px 28px -13px #3c3c3266,
+          0 1px 2px #25312425;
+        background: #fffdf8;
+        border-radius: 3px;
+      }
+      .actions {
+        justify-content: center;
+        flex-wrap: wrap;
+        margin-top: 26px;
+        gap: 9px;
+      }
+      .actions button {
+        border-radius: 5px;
+        font-size: 14px;
+        padding: 10px 17px;
+        background: #ffffffa1;
+        border: 1px solid #bcc7b7;
+      }
+      .actions button.main {
+        background: var(--pine);
+        color: white;
+        border-color: var(--pine);
+        padding-inline: 25px;
+      }
+      .actions .main:hover {
+        background: #1b3c31;
+      }
+      .actions button:not(.main):hover {
+        background: white;
+      }
+      #msg {
+        font-size: 13px;
+        color: #4d6253;
+        text-align: center;
+        margin-top: 13px;
+        max-width: 100%;
+        overflow-wrap: anywhere;
+      }
+      footer {
+        padding-bottom: 30px;
+        flex-wrap: wrap;
+        align-items: baseline;
+        font-size: 13px;
+        color: var(--note);
+      }
+      footer a {
+        white-space: nowrap;
+      }
+      @media (max-width: 840px) {
+        main {
+          display: flex;
+          flex-direction: column;
+          align-items: stretch;
+          gap: 0;
+          max-width: 640px;
+          padding-top: 7px;
+          padding-bottom: 22px;
+        }
+        header,
+        footer {
+          max-width: 640px;
+        }
+        header {
+          height: 66px;
+        }
+        h1 {
+          margin-top: 3px;
+          font-size: 30px;
+        }
+        .intro {
+          font-size: 14px;
+        }
+        .preview {
+          order: 1;
+          padding: 20px 20px 15px;
+          margin-top: 19px;
+        }
+        .editor {
+          display: contents;
+        }
+        .heading {
+          order: 0;
+        }
+        form {
+          order: 2;
+          margin-top: 15px;
+        }
+        .preview canvas {
+          max-width: 390px;
+        }
+        nav {
+          margin-bottom: 9px;
+        }
+        .actions {
+          margin-top: 20px;
+        }
+        .actions button,
+        .actions button.main {
+          padding: 10px 14px;
+        }
+        .hs {
+          align-items: baseline;
+        }
+        .list label input {
+          padding: 10px 2px;
+        }
+        header,
+        main,
+        footer {
+          padding-left: 18px;
+          padding-right: 18px;
+        }
+        .brand {
+          font-size: 17px;
+        }
+        .brand small {
+          font-size: 16px;
+        }
+        .brand img {
+          width: 30px;
+          height: 30px;
+        }
+      }
+      @media (max-width: 460px) {
+        .sub {
+          font-size: 13px;
+        }
+        .actions {
+          gap: 6px;
+        }
+        .actions button,
+        .actions button.main {
+          font-size: 13px;
+          padding: 9px 10px;
+        }
+        nav button {
+          padding: 6px 12px;
+        }
+        .preview {
+          padding: 17px 12px 12px;
+        }
+        .return {
+          font-size: 13px;
+        }
+        #msg {
+          font-size: 12px;
+          margin-top: 11px;
+        }
+      }
+      @media print {
+        @page {
+          size: A4;
+          margin: 12mm;
+        }
+        header,
+        footer,
+        .editor,
+        .heading,
+        .actions,
+        #msg,
+        form,
+        .preview:before {
+          display: none !important;
+        }
+        body,
+        .preview,
+        main {
+          display: block;
+          background: white;
+          margin: 0;
+          padding: 0;
+        }
+        .preview canvas {
+          width: 125mm;
+          max-width: 100%;
+          box-shadow: none;
+          border: 1px solid #ddd;
+          margin: 0 auto;
+        }
+      }
+      .return-preview {
+        display: none;
+      }
+      @media screen {
+        .stamps {
+          border-top: 1px dashed #bac1af;
+          padding: 16px 0;
+          margin: 4px 0 0;
+          flex-basis: 100%;
+          display: flex;
+          gap: 6px 18px;
+          align-items: center;
+          flex-wrap: wrap;
+        }
+        .stamps a {
+          padding: 8px 0;
+          font-size: 14px;
+          font-weight: 600;
+        }
+      }
+      @media screen and (max-width: 840px) {
+        .return-preview {
+          display: block;
+          border: 1px solid #b4bca9;
+          background: #e9ede4;
+          color: #244536;
+          width: 100%;
+          padding: 11px;
+          border-radius: 5px;
+          margin-top: 20px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <a href="../../" class="brand">
+        <img src="../openpages-mark.svg" width="34" height="34" alt="">
+        开页
+        <small>OpenPages</small>
+      </a>
+      <a class="return" href="../../">打开电子手帐 ↗</a>
+    </header>
+    <main>
+      <section class="editor">
+        <div class="heading">
+          <div class="intro" lang="en">Postcards from the weekend</div>
+          <h1>做一张旅行纪念票</h1>
+          <p class="sub">选个样式，填上沿途三站。保存后，贴进你的手帐。</p>
+        </div>
+        <form id="trip" autocomplete="off">
+          <div class="hs">
+            <nav aria-label="车票样式">
+              <button type="button" aria-pressed="true">水巷</button>
+              <button type="button" aria-pressed="false">秋山</button>
+              <button type="button" aria-pressed="false">蓝调</button>
+            </nav>
+            <button type="button" class="reset" id="reset">恢复示例</button>
+          </div>
+          <div class="destination">
+            <label>
+              从哪里出发
+              <input id="start" maxlength="12" value="杭州">
+            </label>
+            <span aria-hidden="true">→</span>
+            <label>
+              想去哪里
+              <input id="end" maxlength="12" value="苏州">
+            </label>
+          </div>
+          <div class="two">
+            <label>
+              出发日期
+              <input id="date" type="date" min="1900-01-01" max="2199-12-31">
+            </label>
+            <label>
+              同行人（可选）
+              <input id="who" maxlength="14" placeholder="可以只写昵称">
+            </label>
+          </div>
+          <div class="list">
+            <span class="sub">沿途三站</span>
+            <label>
+              <b>01</b>
+              <input id="one" aria-label="第一站" maxlength="14" value="平江路">
+            </label>
+            <label>
+              <b>02</b>
+              <input id="two" aria-label="第二站" maxlength="14" value="双塔市集">
+            </label>
+            <label>
+              <b>03</b>
+              <input id="three" aria-label="第三站" maxlength="14" value="网师园">
+            </label>
+          </div>
+          <label class="memo">
+            旅行小记
+            <input id="line" maxlength="30" value="走过三座桥，又绕回了第一座桥。">
+          </label>
+          <button class="return-preview" type="button" id="reviewTicket">查看并保存我的票 ↑</button>
+        </form>
+      </section>
+      <section class="preview" aria-label="纪念票预览">
+        <canvas id="ticket" width="1800" height="1710" aria-label="你的纪念票"></canvas>
+        <div class="actions">
+          <button type="button" class="main" id="save" disabled>保存高清图片</button>
+          <button type="button" id="print" disabled>打印</button>
+          <button type="button" id="link">复制工具网址</button>
+        </div>
+        <p id="msg" role="status">行程只在本页生成，复制的网址不含填写内容。</p>
+      </section>
+    </main>
+    <footer>
+      <p>出发前可以做路线卡，回来后把它当作票根。内容不会上传，离开页面前请先保存图片。</p>
+      <a href="../../">去开页写旅行日记 →</a>
+      <div class="stamps">
+        在筹备书店、市集或民宿活动？
+        <a href="../stamps/#ticket" target="_blank" rel="noopener noreferrer">看看三站集章卡定制样张 ↗</a>
+      </div>
+    </footer>
+    <script>
+      'use strict';
+      const $ = id => document.getElementById(id);
+      const form = $('trip');
+      const canvas = $('ticket');
+      const ctx = canvas.getContext('2d');
+      const illustration = new Image();
+      const save = $('save');
+      const reset = $('reset');
+      const choices = [...form.querySelectorAll('nav button')];
+      const fields = [...form.querySelectorAll('input')];
+      const themes = [
+        { pine: '#264e3d', clay: '#b15134', cream: '#f6efdb', filter: 'none' },
+        {
+          pine: '#723e2d',
+          clay: '#a75325',
+          cream: '#f8e7cc',
+          filter: 'sepia(.82) saturate(1.55) hue-rotate(338deg)',
+        },
+        { pine: '#214961', clay: '#984f49', cream: '#e6eceb', filter: 'saturate(.7) hue-rotate(77deg)' },
+      ];
+      const serif = '"Songti SC","STSong","SimSun","Noto Serif CJK SC",serif';
+      const latin = 'Georgia,serif';
+      const paper = '#fffdf6';
+      const designWidth = 600;
+      const scale = canvas.width / designWidth;
+      const resetLabel = reset.textContent;
+      const segmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('zh-CN') : null;
+      let theme = 0;
+      let undoReset = null;
+      let editVersion = 0;
+
+      function status(message) {
+        $('msg').textContent = message;
+      }
+      function text(content, x, y, size, color, font = serif, align = 'left', max = 548, weight = 500) {
+        ctx.font = weight + ' ' + size + 'px ' + font;
+        ctx.textAlign = align;
+        ctx.fillStyle = color;
+        const width = ctx.measureText(content).width;
+        if (width > max) ctx.font = weight + ' ' + (size * max) / width + 'px ' + font;
+        ctx.fillText(content, x, y);
+      }
+      function rule(x, y, toX, toY, color, dash = []) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1;
+        ctx.setLineDash(dash);
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(toX, toY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      // The illustration and footer never change while typing. Redraw them only when
+      // the artwork loads or the palette changes, avoiding repeated SVG filtering.
+      function drawFrame() {
+        const { pine, clay, filter } = themes[theme];
+        ctx.setTransform(scale, 0, 0, scale, 0, 0);
+        ctx.fillStyle = paper;
+        ctx.fillRect(0, 0, designWidth, canvas.height / scale);
+        ctx.strokeStyle = '#c6c9b8';
+        ctx.lineWidth = 0.8;
+        ctx.strokeRect(13, 13, 574, 544);
+        text('开页  /  OpenPages', 34, 49, 16, pine, serif, 'left', 216, 600);
+        text('W E E K E N D    T I C K E T', 566, 48, 12, clay, latin, 'right', 260);
+        if (illustration.naturalWidth) {
+          ctx.save();
+          ctx.filter = filter;
+          ctx.drawImage(illustration, 34, 69, 532, 159);
+          ctx.restore();
+        }
+        text('O P E N P A G E S', 36, 542, 11, pine, latin);
+        text('仅作纪念  ·  非乘车凭证', 564, 542, 12, clay, serif, 'right');
+      }
+
+      // Keep emoji and combining sequences together when the memo needs two lines.
+      function memoLines(memo) {
+        const chars = segmenter ? Array.from(segmenter.segment(memo), item => item.segment) : Array.from(memo);
+        if (chars.length <= 19) return [memo];
+        const half = Math.ceil(chars.length / 2);
+        return [chars.slice(0, half).join(''), chars.slice(half).join('')];
+      }
+
+      function drawTrip() {
+        const { pine, clay, cream } = themes[theme];
+        const start = $('start').value.trim() || '出发地';
+        const end = $('end').value.trim() || '目的地';
+        const date = $('date').value.replace(/-/g, '.') || '日期待定';
+        const companion = $('who').value.trim();
+        const stops = ['one', 'two', 'three'].map(id => $(id).value.trim());
+        const memo = $('line').value.trim();
+
+        // Clear only the editable strip between the illustration and footer.
+        ctx.fillStyle = paper;
+        ctx.fillRect(14, 236, 572, 291);
+        ctx.fillStyle = cream;
+        ctx.fillRect(34, 244, 532, 101);
+        text(start, 157, 303, 36, pine, serif, 'center', 206, 600);
+        text(end, 443, 303, 36, pine, serif, 'center', 206, 600);
+        rule(273, 290, 327, 290, clay);
+        rule(316, 284, 327, 290, clay);
+        rule(316, 296, 327, 290, clay);
+        text(date, 157, 331, 15, pine, latin, 'center', 207);
+        text(companion ? '与 ' + companion + ' 同行' : '旅行纪念票', 443, 331, 14, pine, serif, 'center', 215);
+        rule(15, 368, 585, 368, '#929c91', [5, 5]);
+        stops.forEach((stop, i) => {
+          const x = 122 + i * 178;
+          text('0' + (i + 1), x, 403, 14, clay, latin, 'center');
+          text(stop || '·', x, 435, 19, pine, serif, 'center', 163, 600);
+          if (i < stops.length - 1) rule(x + 89, 394, x + 89, 436, '#dadace');
+        });
+        rule(36, 456, 564, 456, '#ccd0bf');
+        const lines = memoLines(memo);
+        lines.forEach((line, i) =>
+          text(line, 300, lines.length === 1 ? 499 : 485 + i * 26, 19, pine, serif, 'center', 514, 580),
+        );
+        canvas.setAttribute(
+          'aria-label',
+          [start + '到' + end, date, companion, ...stops, memo].filter(Boolean).join('，'),
+        );
+      }
+
+      function choose(index) {
+        theme = index;
+        choices.forEach((button, i) => button.setAttribute('aria-pressed', String(i === index)));
+        drawFrame();
+        drawTrip();
+      }
+
+      function showExample() {
+        HTMLFormElement.prototype.reset.call(form);
+        const date = new Date();
+        date.setDate(date.getDate() + ((6 - date.getDay()) % 7));
+        const pad = value => String(value).padStart(2, '0');
+        $('date').value = [date.getFullYear(), pad(date.getMonth() + 1), pad(date.getDate())].join('-');
+        choose(0);
+      }
+
+      function restoreOrUndo() {
+        editVersion++;
+        if (undoReset) {
+          fields.forEach(field => (field.value = undoReset.values[field.id]));
+          choose(undoReset.theme);
+          undoReset = null;
+          reset.textContent = resetLabel;
+          status('已恢复你的行程。');
+          return;
+        }
+        undoReset = { theme, values: Object.fromEntries(fields.map(field => [field.id, field.value])) };
+        showExample();
+        reset.textContent = '撤销恢复';
+        status('已恢复示例。编辑前可撤销。');
+      }
+
+      function edited() {
+        editVersion++;
+        if (undoReset) {
+          undoReset = null;
+          reset.textContent = resetLabel;
+        }
+        status('离开页面前请保存。图片包含你填写的内容。');
+      }
+
+      function downloadPng(blob) {
+        const url = URL.createObjectURL(blob);
+        try {
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = '开页-旅行纪念票.png';
+          link.click();
+        } finally {
+          setTimeout(() => URL.revokeObjectURL(url), 60000);
+        }
+      }
+
+      async function saveImage() {
+        if (save.disabled || !form.reportValidity()) return;
+        save.disabled = true;
+        const version = editVersion;
+        try {
+          const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+          if (!blob) throw new Error('PNG encoding failed');
+          downloadPng(blob);
+          status(
+            version === editVersion
+              ? '如未下载，可使用打印功能保存为 PDF。'
+              : '行程已修改，请再保存一次最新的票。',
+          );
+        } catch {
+          status('未能保存，请用打印功能保存为 PDF。');
+        } finally {
+          save.disabled = false;
+        }
+      }
+
+      async function copyLink() {
+        const url = document.querySelector('link[rel=canonical]').href;
+        try {
+          await navigator.clipboard.writeText(url);
+          status('已复制工具网址，不含行程。');
+        } catch {
+          status('可长按或选择复制 ' + url);
+        }
+      }
+
+      function enableExport() {
+        drawFrame();
+        drawTrip();
+        save.disabled = false;
+        $('print').disabled = false;
+      }
+
+      function start() {
+        form.addEventListener('submit', event => event.preventDefault());
+        $('link').addEventListener('click', copyLink);
+        if (!ctx) {
+          status('当前浏览器无法绘制车票，请换用支持画布的浏览器。');
+          return;
+        }
+        choices.forEach((button, i) =>
+          button.addEventListener('click', () => {
+            if (i === theme) return;
+            editVersion++;
+            choose(i);
+          }),
+        );
+        form.addEventListener('input', () => {
+          edited();
+          drawTrip();
+        });
+        reset.addEventListener('click', restoreOrUndo);
+        save.addEventListener('click', saveImage);
+        $('print').addEventListener('click', () => {
+          if (form.reportValidity()) window.print();
+        });
+        $('reviewTicket').addEventListener('click', () => {
+          if (!form.reportValidity()) return;
+          canvas.scrollIntoView({ block: 'start' });
+          save.focus({ preventScroll: true });
+        });
+        illustration.onload = enableExport;
+        illustration.onerror = () => {
+          enableExport();
+          status('插画未能加载，仍可保存或打印无插画的票。');
+        };
+        showExample();
+        illustration.src = './journey.svg';
+      }
+
+      if ('serviceWorker' in navigator && location.protocol === 'https:') {
+        navigator.serviceWorker.register('../../service-worker.js', { updateViaCache: 'none' }).catch(() => {});
+      }
+      start();
+    </script>
+  </body>
+</html>

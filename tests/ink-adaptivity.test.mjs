@@ -3,14 +3,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
-const source = readFileSync(new URL("../app.js", import.meta.url), "utf8");
-const ink = source.slice(source.indexOf("function markPoint("), source.indexOf("function drawMark("));
+const ink = readFileSync(new URL("../assets/journal/marks.js", import.meta.url), "utf8");
 const context = vm.createContext({
+  journalJobs: { frame: (_, run) => run() },
   clamp: (n, min, max) => Math.max(min, Math.min(max, n)),
-  renderMarks() {},
-  marksFor: (entry, side) => entry.marks[side],
 });
 vm.runInContext(ink, context);
+context.renderMarks = () => {};
 const { markFrame, markScale, markPoint } = context;
 const portrait = [609, 986, 986];
 const landscape = [450, 549, 549];
@@ -51,7 +50,7 @@ test("eraser hit tests follow the visible centre offset and keep the other side 
     clientHeight: 549, getBoundingClientRect: () => ({ left: 0, top: 0, width: 450, height: 549 }),
   };
   context.currentEntry = () => model;
-  context.markStroke = { removed: 0 };
+  vm.runInContext("markStroke = { removed: 0 }", context);
   const scale = 549 / ink.aspect;
   context.eraseAt({ clientX: 0.25 * 450, clientY: 1.5 * scale }, canvas);
   assert.equal(model.marks.left.length, 1);

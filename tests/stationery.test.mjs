@@ -1,3 +1,4 @@
+import { loadJournal } from "./helpers/journal.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -5,7 +6,6 @@ import { createHash, webcrypto } from "node:crypto";
 import vm from "node:vm";
 
 const read = name => readFileSync(new URL(`../${name}`, import.meta.url), "utf8");
-const source = read("app.js");
 function journal(fetch) {
   const store = new Map();
   const ctx = vm.createContext({
@@ -15,7 +15,7 @@ function journal(fetch) {
   });
   const run = code => vm.runInContext(code, ctx);
   run(read("packs.js"));
-  run(source.slice(0, source.lastIndexOf("\nstartApp();")));
+  loadJournal(ctx);
   run("persistState = renderPackShelf = renderRibbon = () => {};");
   return run;
 }

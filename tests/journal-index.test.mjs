@@ -1,10 +1,8 @@
+import { loadJournal } from "./helpers/journal.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { webcrypto } from "node:crypto";
-
-const source = readFileSync(new URL("../app.js", import.meta.url), "utf8");
 
 function app() {
   // Data tests do not render HTML. Real rendering and navigation are checked in a browser.
@@ -18,7 +16,7 @@ function app() {
     crypto: webcrypto,
     setTimeout, clearTimeout, console,
   });
-  vm.runInContext(source.slice(0, source.lastIndexOf("\nstartApp();")), context);
+  loadJournal(context);
   return (code) => vm.runInContext(code, context);
 }
 
@@ -164,4 +162,38 @@ test("mobile layout opens the relevant side for a different template", () => {
   assert.equal(run('mobilePageForTransition("daily","weekly","write")'), "ink");
   assert.equal(run('mobilePageForTransition("weekly","daily","ink")'), "write");
   assert.equal(run('mobilePageForTransition("daily","daily","ink")'), "ink");
+});
+
+test("read-only views avoid copying media, editable snapshots isolate nested data", () => {
+  const run = app();
+  assert.equal(run(`
+    const entry = currentEntry();
+    entry.photos.push({caption:"窗边"});
+    entry.marks.left.push({p:[[1,2,3]]});
+    const view = pageGroupsForRead(entry)[0];
+    const editable = capturePageGroup(entry);
+    editable.photos[0].caption = "别页";
+    editable.marks.left[0].p[0][1] = 99;
+    view.photos === entry.photos && view.marks === entry.marks &&
+      entry.photos[0].caption === "窗边" && entry.marks.left[0].p[0][1] === 2 &&
+      Object.keys(createEntry(state.selectedDate)).sort().join() === [...PAGE_GROUP_FIELDS].sort().join();
+  `), true);
+});
+
+test("review text is built lazily, reused across queries, and forgotten on rebuild", () => {
+  const run = app();
+  assert.equal(run(`
+    let calls = 0;
+    const extract = searchablePageText;
+    searchablePageText = (...args) => { calls++; return extract(...args); };
+    currentEntry().text = "旅行车票";
+    const index = buildReviewIndex();
+    const blank = index.filter({}).length === 1 && calls === 0;
+    const first = index.filter({query:"旅"}).length;
+    const second = index.filter({query:"旅行 车票"}).length;
+    currentEntry().text = "图书馆";
+    const updated = buildReviewIndex();
+    blank && first === 1 && second === 1 && calls === 1 &&
+      updated.filter({query:"车票"}).length === 0 && updated.filter({query:"图书馆"}).length === 1 && calls === 2;
+  `), true);
 });

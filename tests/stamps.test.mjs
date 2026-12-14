@@ -17,14 +17,22 @@ test("询价前展示试报价、公开范围和隐私提醒，页面不收集�
 });
 
 test("三种样张可离线查看，GitHub 预填只带选中场景和已知入口", () => {
+  let focused;
   const buttons = Array.from(html.matchAll(/data-scene="(\w+)" aria-pressed="(\w+)">([^<]+)/g),
     ([, scene, state, textContent]) => ({
       textContent, dataset: { scene }, pressed: state,
+      focus() { focused = this; },
       addEventListener(name, fn) { this[name] = fn; },
       setAttribute(name, value) { this.pressed = value; }
     }));
   assert.equal(buttons.length, 3);
-  const nodes = { "#sample": {}, "#story": {}, "#ask": {}, "#large": {}, ".card": {} };
+  const nodes = {
+    "#sample": { src: html.match(/id="sample"\s+src="([^"]+)"/)[1] },
+    "#story": { textContent: html.match(/id="story"[^>]*>([^<]+)</)[1] },
+    "#ask": {},
+    "#large": { href: html.match(/id="large"\s+href="([^"]+)"/)[1] },
+    ".card": { href: html.match(/class="card"\s+href="([^"]+)"/)[1] }
+  };
   const document = {
     querySelectorAll: () => buttons,
     querySelector: s => nodes[s] || buttons.find(b => b.pressed === "true")
@@ -42,6 +50,7 @@ test("三种样张可离线查看，GitHub 预填只带选中场景和已知入�
       assert.ok(read("service-worker.js").includes("./assets/stamps/" + image));
       assert.equal(nodes["#sample"].src, image);
       assert.equal(nodes["#large"].href, image);
+      assert.equal(nodes[".card"].href, image);
       assert.equal(buttons.filter(b => b.pressed === "true").length, 1);
       const url = new URL(nodes["#ask"].href);
       assert.equal(url.origin + url.pathname, "https://github.com/chennancy596/openpages/issues/new");
@@ -50,4 +59,20 @@ test("三种样张可离线查看，GitHub 预填只带选中场景和已知入�
       assert.doesNotMatch(url.href, /private/);
     }
   }
+  // Keyboard navigation changes the image, focus and public draft together.
+  function press(index, key, target) {
+    let handled = false;
+    buttons[index].keydown({ key, currentTarget: buttons[index], preventDefault() { handled = true; } });
+    assert.ok(handled);
+    assert.equal(focused, buttons[target]);
+    assert.equal(focused.pressed, "true");
+    assert.equal(nodes["#sample"].src, focused.dataset.scene + ".jpg");
+    assert.equal(new URL(nodes["#ask"].href).searchParams.get("title"), "集章卡询价 · " + focused.textContent);
+  }
+  press(2, "ArrowRight", 0);
+  press(0, "ArrowLeft", 2);
+  press(2, "Home", 0);
+  press(0, "End", 2);
+  buttons[2].keydown({ key: "ArrowLeft", currentTarget: buttons[2], altKey: true });
+  assert.equal(focused, buttons[2]);
 });

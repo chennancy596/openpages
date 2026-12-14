@@ -48,7 +48,7 @@ function readImage(file) {
   });
 }
 
-export default function DiaryPage({ entry, onChange, onSave }) {
+export default function DiaryPage({ entry, onChange, onSave, onImages }) {
   const [draftTask, setDraftTask] = useState("");
   const [draftBullet, setDraftBullet] = useState("");
   const [bulletType, setBulletType] = useState("task");
@@ -72,9 +72,7 @@ export default function DiaryPage({ entry, onChange, onSave }) {
   const stamp = stamps.find((item) => item.id === current.stampId);
 
   function update(patch, shouldSave = false) {
-    const next = { ...current, ...patch };
-    onChange(next);
-    if (shouldSave) onSave(next);
+    onChange({ ...current, ...patch }, shouldSave);
   }
 
   function addTask() {
@@ -126,15 +124,14 @@ export default function DiaryPage({ entry, onChange, onSave }) {
     update({ week: { ...current.week, [day]: text } });
   }
 
-  async function handleImages(files) {
+  function handleImages(files) {
     const picked = Array.from(files || []);
     if (!picked.length) return;
-    const images = await Promise.all(picked.map(readImage));
-    update({ images: [...current.images, ...images] }, true);
+    onImages(() => Promise.all(picked.map(readImage)));
   }
 
   function updateImage(id, patch) {
-    update({ images: current.images.map((image) => (image.id === id ? { ...image, ...patch } : image)) }, true);
+    update({ images: current.images.map((image) => (image.id === id ? { ...image, ...patch } : image)) });
   }
 
   function removeImage(id) {
@@ -210,14 +207,14 @@ export default function DiaryPage({ entry, onChange, onSave }) {
         className="journal-body"
         value={current.body}
         onChange={(event) => update({ body: event.target.value })}
-        onBlur={() => onSave(current)}
+        onBlur={onSave}
         placeholder="空白也是记录。写一点、贴一点，或者什么都不写。"
       />
 
       <section className="entry-tools">
         <label>
           今日重点
-          <input value={current.focus} onChange={(event) => update({ focus: event.target.value })} onBlur={() => onSave(current)} />
+          <input value={current.focus} onChange={(event) => update({ focus: event.target.value })} onBlur={onSave} />
         </label>
         <label>
           页签
@@ -297,7 +294,7 @@ export default function DiaryPage({ entry, onChange, onSave }) {
             {weekDays.map(([day, label]) => (
               <label key={day}>
                 <span>{label}</span>
-                <textarea value={current.week[day] || ""} onChange={(event) => updateWeek(day, event.target.value)} onBlur={() => onSave(current)} />
+                <textarea value={current.week[day] || ""} onChange={(event) => updateWeek(day, event.target.value)} onBlur={onSave} />
               </label>
             ))}
           </div>
@@ -315,7 +312,7 @@ export default function DiaryPage({ entry, onChange, onSave }) {
             {current.images.map((image) => (
               <figure key={image.id}>
                 <img src={image.src} alt={image.caption || image.name} />
-                <input value={image.caption || ""} placeholder="写一句旁白" onChange={(event) => updateImage(image.id, { caption: event.target.value })} />
+                <input value={image.caption || ""} placeholder="写一句旁白" onChange={(event) => updateImage(image.id, { caption: event.target.value })} onBlur={onSave} />
                 <button onClick={() => removeImage(image.id)}>删除</button>
               </figure>
             ))}
@@ -347,8 +344,8 @@ export default function DiaryPage({ entry, onChange, onSave }) {
                 step={key === "sleep" ? "0.5" : "1"}
                 value={current.metrics[key]}
                 onChange={(event) => update({ metrics: { ...current.metrics, [key]: Number(event.target.value) } })}
-                onMouseUp={() => onSave(current)}
-                onTouchEnd={() => onSave(current)}
+                onMouseUp={onSave}
+                onTouchEnd={onSave}
               />
               <strong>{current.metrics[key]}</strong>
             </label>
@@ -359,7 +356,7 @@ export default function DiaryPage({ entry, onChange, onSave }) {
       <button className="today-stamp" onClick={applyTodayStamp}>
         {stamp ? <StampIcon stamp={stamp} size={54} /> : "今日印章"}
       </button>
-      <button className="save-page" onClick={() => onSave(current)}>
+      <button className="save-page" onClick={() => onChange(entry, true)}>
         保存日页
       </button>
     </section>

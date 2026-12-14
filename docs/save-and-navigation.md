@@ -13,9 +13,10 @@ opens upward and closes on Escape or an outside pointer action.
 
 ## Save Contract
 
-- An edit immediately enters the pending state. Autosave is debounced by 180ms
-  and then runs in the browser's idle time (at most 800ms later), so the write
-  never lands between keystrokes.
+- An edit immediately enters the pending state. After a 180 ms pause, a write
+  is queued for idle time with an 800 ms timeout. A separate 2 s timer starts
+  at the first pending edit so continuous typing cannot keep postponing a save.
+  Background throttling and asynchronous media writes can delay completion.
 - Only a successful localStorage write changes the indicator to saved.
 - The successful timestamp is serialized with the data, never advanced on failure.
 - Ctrl/Cmd+S captures the current form and writes immediately. The Save button
@@ -38,9 +39,10 @@ and cannot survive clearing that browser's site data without a separate backup.
 - Media is written first; the localStorage save follows only after it is stored,
   so a reference never points at missing media. Until then the indicator stays
   on saving and closing the page asks for confirmation.
-- On launch, references are loaded back into memory before the first render.
-  Rendering, snapshots and JSON export always see full values, so backups stay
-  compatible with older versions.
+- On launch, references are resolved before the first render. If media is
+  missing, avoid overwriting the original. Exporting the readable content
+  requires confirmation and marks the file as a partial backup. Retain the
+  most recent complete backup.
 - Inline media from older versions moves to IndexedDB on the first launch.
 - Media no longer referenced by the last successful save is deleted 8 seconds
   after that save. Cleanup is skipped for the session if media could not be read.
@@ -76,16 +78,18 @@ carries `lastSavedAt`; each window remembers the revision it last read or wrote.
   media is loaded from IndexedDB first, then this window adopts it while keeping
   its own selected date. If the page shown here changed, it is reloaded with a
   notice.
-- A window with unsaved edits keeps the pages it edited since its last write
-  (and its trash items) and writes them on top of the adopted journal.
+- Edits are compared with the last common snapshot by date and spread ID.
+  Edits to separate spreads can coexist. When both windows changed the same
+  existing spread differently, the other version is kept as a continuation.
+  Drafts merge by field. Conflicting drafts also get a separate spread.
 - Before every write the stored revision is compared again, so a window that
   missed the event (frozen in the background) merges instead of overwriting.
   Returning to a window (`visibilitychange`, `pageshow`) also checks.
 - Media cleanup never deletes an item referenced by the journal currently in
   localStorage, even if this window has not seen that save.
 
-Two windows editing the same page within the same moment still resolve to the
-last write for that page.
+These checks only cover changes visible to the writing window. A read and a
+write to localStorage do not form an atomic cross-window transaction.
 
 ## Page History
 
@@ -101,8 +105,8 @@ stickers are left as they are. The list is in the save details under 本页历�
 
 ## Cover
 
-`coverDisplay` decides when the cover is shown: `daily` (first launch each day,
-the default), `always` or `never`. The last opening day is stored per device in
+`coverDisplay` defaults to `always`. Options also include `daily` (first launch
+each day) and `never`. The last opening day is stored per device in
 `openpages.cover.openedOn`, outside the journal and its backups.
 
 ## Verification

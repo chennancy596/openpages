@@ -647,7 +647,7 @@ body {
 .paper-stack {
   background:
     linear-gradient(90deg, rgba(71,68,55,.2) 0 14px, rgba(226,220,202,.26) 14px 22px, rgba(255,255,255,.08) 22px calc(100% - 18px), rgba(71,68,55,.1) calc(100% - 18px)),
-    url("../../assets/cover-grain-fine.png"),
+    url("../../assets/cover-grain-cloth.png"),
     linear-gradient(135deg, #625f50, #85816c 64%, #696552);
   background-size: auto, 384px 384px, auto;
   box-shadow: 0 22px 48px rgba(47,46,39,.13), inset 0 0 0 1px rgba(255,255,255,.28);

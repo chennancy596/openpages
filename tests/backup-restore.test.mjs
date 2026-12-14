@@ -1,10 +1,9 @@
+import { loadJournal } from "./helpers/journal.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { webcrypto } from "node:crypto";
 import vm from "node:vm";
 
-const code = readFileSync(new URL("../app.js", import.meta.url), "utf8");
 const storageKey = "openpages.state.v1";
 const day = "2025-04-03";
 const backup = { version: 1, selectedDate: day, entries: { [day]: { text: "归档" } } };
@@ -25,7 +24,7 @@ function book() {
     report: text => messages.push(text),
   });
   const run = command => vm.runInContext(command, ctx);
-  run(code.slice(0, code.lastIndexOf("\nstartApp();")));
+  loadJournal(ctx);
   run(`
     syncEntryFromForm = renderRestoredBook = setSaveState = () => {};
     notify = report;
@@ -122,4 +121,54 @@ test("import prompt names the source and destination, cancellation preserves the
   assert.match(prompts[0], /2025-04-03/);
   assert.match(prompts[0], /2026-11-18/);
   assert.equal(raw(), before);
+});
+
+test("a missing photo offers a partial copy, never a false complete-backup date", () => {
+  const { run, prompts, messages } = book();
+  const file = run(`
+    currentEntry().photos = [{ src: "opmedia:v1:missing" }];
+    downloadJson = (data, filename) => { globalThis.file = { data, filename }; };
+    exportData();
+    file;
+  `);
+  assert.match(prompts[0], /部分备份/);
+  assert.match(file.filename, /部分备份\.json$/);
+  assert.doesNotMatch(JSON.stringify(file.data), /opmedia:v1:/);
+  assert.match(JSON.stringify(file.data), /原稿/);
+  assert.match(messages.at(-1), /部分备份/);
+  assert.equal(run("state.lastExportedAt"), undefined);
+  assert.equal(run("currentEntry().photos[0].src"), "opmedia:v1:missing");
+});
+
+test("a backup cannot replace the notebook with another device's media pointers", async () => {
+  const { restore, raw, prompts } = book();
+  const before = raw();
+  await restore({ ...backup, entries: { [day]: { stickers: [{ photo: "opmedia:v1:lost" }] } } });
+  assert.equal(raw(), before);
+  assert.equal(prompts.length, 0);
+});
+
+test("a download error does not advance the backup timestamp", () => {
+  const { run, messages } = book();
+  run('downloadJson = () => { throw Error("download blocked"); }; exportData()');
+  assert.equal(run("state.lastExportedAt"), undefined);
+  assert.match(messages.at(-1), /失败/);
+});
+
+test("a renamed partial backup explains the missing media before replacing a journal", async () => {
+  const { run, restore, prompts, messages } = book();
+  const file = run(`
+    currentEntry().photos = [{src: "opmedia:v1:missing"}];
+    state.lastExportedAt = "2025-07-12T09:00:00.000Z";
+    downloadJson = data => { globalThis.copy = data; };
+    exportData();
+    copy;
+  `);
+  assert.ok(file.backupSource.partialAt);
+  assert.equal(file.lastExportedAt, "2025-07-12T09:00:00.000Z");
+  await restore(file);
+  assert.match(prompts.at(-1), /部分备份.*缺少/);
+  assert.match(messages.at(-1), /部分备份/);
+  assert.equal(run("state.lastExportedAt"), file.lastExportedAt);
+  assert.equal(run("state.backupSource"), undefined);
 });

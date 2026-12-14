@@ -1,10 +1,9 @@
+import { loadJournal } from "./helpers/journal.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { webcrypto } from "node:crypto";
 import vm from "node:vm";
 
-const source = readFileSync(new URL("../app.js", import.meta.url), "utf8");
 const STORAGE_KEY = "openpages.state.v1";
 
 // One browser origin: windows share `store`, each window gets its own app instance.
@@ -31,12 +30,12 @@ function windowOn(store) {
     clearTimeout: (id) => timers.delete(id),
   });
   const run = (code) => vm.runInContext(code, context);
-  run(source.slice(0, source.lastIndexOf("\nstartApp();")));
+  loadJournal(context);
   // Rendering needs the full page; these tests only look at the journal data.
   run(`
-    syncEntryFromForm = () => {};
-    for (const name of ["applyGlobalSettings", "loadEntryIntoForm", "renderPageGroupNavigation", "renderCalendar",
-      "renderStats", "renderSearch", "renderPageHistory", "renderTrash", "renderBackupStatus", "renderPlusPanel"]) {
+    journalAppearance.applyGlobalSettings = syncEntryFromForm = () => {};
+    for (const name of ["loadEntryIntoForm", "renderPageGroupNavigation", "renderCalendar",
+      "renderStats", "renderPageHistory", "renderTrash", "renderBackupStatus"]) {
       globalThis[name] = () => {};
     }
     notify = () => {};
@@ -156,4 +155,93 @@ test("the cover shows on every launch by default and follows the setting", () =>
   assert.equal(window.run("shouldShowCover()"), false);
   window.run('state.coverDisplay = "always"; rememberCoverOpened();');
   assert.equal(window.run("shouldShowCover()"), true);
+});
+
+test("two tabs editing different spreads on one date keep both changes", () => {
+  const store = new Map();
+  const seed = windowOn(store);
+  const day = "2026-12-12";
+  write(seed, day, "原第一页");
+  seed.run(`
+    const secondPage = createEntry(state.selectedDate);
+    secondPage.text = "原续页";
+    currentEntry().pageGroups.push(capturePageGroup(secondPage));
+    flushState();
+  `);
+  const first = windowOn(store);
+  const second = windowOn(store);
+  second.run("commitPageGroup(1)");
+  write(first, day, "窗口甲的第一组");
+  write(second, day, "窗口乙的第二组");
+  const saved = JSON.parse(store.get(STORAGE_KEY)).entries[day];
+  assert.deepEqual(saved.pageGroups.map(group => group.text), ["窗口甲的第一组", "窗口乙的第二组"]);
+  assert.equal(saved.activePageGroup, 1);
+  assert.equal(saved.text, "窗口乙的第二组");
+});
+
+test("a simultaneous change to the same spread becomes a second recoverable page", () => {
+  const store = new Map();
+  const day = "2026-12-12";
+  write(windowOn(store), day, "两边的原稿");
+  const first = windowOn(store);
+  const second = windowOn(store);
+  write(first, day, "窗边的雨");
+  write(second, day, "山下的花");
+  const pages = JSON.parse(store.get(STORAGE_KEY)).entries[day].pageGroups;
+  assert.deepEqual(pages.map(group => group.text), ["山下的花", "窗边的雨"]);
+  assert.notEqual(pages[0].id, pages[1].id);
+  assert.equal(second.run("flushState()"), true);
+  assert.equal(JSON.parse(store.get(STORAGE_KEY)).entries[day].pageGroups.length, 2);
+});
+
+test("a stale window retains a new continuation with text but no unfinished inputs", () => {
+  const store = new Map();
+  const day = "2026-12-12";
+  write(windowOn(store), day, "第一页");
+  const first = windowOn(store);
+  const stale = windowOn(store);
+  first.run(`
+    const fresh = createEntry(state.selectedDate);
+    fresh.text = "新增续页";
+    currentEntry().pageGroups.push(capturePageGroup(fresh));
+    flushState();
+  `);
+  write(stale, day, "补写的正文");
+  const pages = JSON.parse(store.get(STORAGE_KEY)).entries[day].pageGroups;
+  assert.deepEqual(pages.map(page => page.text), ["补写的正文", "新增续页"]);
+});
+
+test("a stale tab waits for remote handwriting before merging and saving", async () => {
+  const store = new Map();
+  const first = windowOn(store);
+  const second = windowOn(store);
+  write(first, "2026-10-16", "远端手写");
+  const remote = JSON.parse(store.get(STORAGE_KEY));
+  const page = remote.entries["2026-10-16"];
+  page.marks.right = page.pageGroups[0].marks.right = "opmedia:v1:ink";
+  store.set(STORAGE_KEY, JSON.stringify(remote));
+  second.run(`
+    let finish;
+    let inflight;
+    const sync = syncExternalState;
+    syncExternalState = raw => (inflight = sync(raw));
+    resolveMediaInto = target => new Promise(resolve => {
+      finish = () => {
+        const strokes = [{p:[[1,2]]}];
+        replaceMediaRefs(target, new Map([["ink", strokes]]), new Set());
+        resolve(new Set());
+      };
+    });
+    state.selectedDate = "2026-10-15";
+    currentEntry().text = "本地追加";
+    persistState();
+  `);
+  const original = store.get(STORAGE_KEY);
+  assert.equal(second.run("flushState()"), false);
+  assert.equal(store.get(STORAGE_KEY), original);
+  await second.run("finish(); inflight");
+  second.flushTimers();
+  const entries = JSON.parse(store.get(STORAGE_KEY)).entries;
+  assert.deepEqual(entries["2026-10-16"].marks.right, [{p:[[1,2]]}]);
+  assert.equal(entries["2026-10-15"].text, "本地追加");
 });
