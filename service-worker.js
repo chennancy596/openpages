@@ -1,6 +1,6 @@
 // Bump with the journal entry points in index.html. Each deployment owns its cache,
 // even when several copies of OpenPages share a GitHub Pages origin.
-const RELEASE = "20261214-ready";
+const RELEASE = "20261214-ready2";
 const SCOPE = self.registration.scope;
 const CACHE_PREFIX = `openpages:${SCOPE}:`;
 const CACHE_NAME = CACHE_PREFIX + RELEASE + (self.JOURNAL_BUNDLE ? "-web" : "");

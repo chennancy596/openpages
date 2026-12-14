@@ -38,8 +38,13 @@ async function checkControls(browser, phone) {
     assert.ok(await shade.isVisible());
     await press("#privacyShade button");
     assert.equal(await page.innerText("#journalEditor"), "记得带票");
-    await page.keyboard.press("Alt+Shift+h");
-    await press("#privacyShade button");
+    // Reopen immediately after dismissal, including when WebKit hasn't
+    // moved keyboard focus out of the closed dialog yet.
+    for (let i = 0; i < 3; i++) {
+      await page.keyboard.press("Alt+Shift+h");
+      await press("#privacyShade button");
+      await page.locator("#privacyShade[open]").waitFor({ state: "detached" });
+    }
 
     if (phone) await sidebar();
     await press(phone ? "#sidebarFocusButton" : "#focusModeButton");

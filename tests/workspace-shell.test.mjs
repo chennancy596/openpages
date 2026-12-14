@@ -256,3 +256,18 @@ test("each saved legacy brush replays into the original canvas without changing 
   assert.ok(unchanged);
   assert.ok(lines.includes("stroke") && lines.includes("fill"));
 });
+
+test("a closed dialog cannot swallow the next workspace shortcut in WebKit", () => {
+  const { run, context } = app();
+  const target = { open: true, closest(selector) {
+    return selector === "dialog" || (selector === "dialog[open]" && this.open) ? this : null;
+  } };
+  context.key = { target };
+  assert.equal(run("ignoreWorkspaceKey(key)"), true);
+  target.open = false;
+  assert.equal(run("ignoreWorkspaceKey(key)"), false);
+  for (const guard of [{ isComposing: true }, { keyCode: 229 }, { defaultPrevented: true }]) {
+    context.key = { target, ...guard };
+    assert.equal(run("ignoreWorkspaceKey(key)"), true);
+  }
+});

@@ -293,6 +293,12 @@ function bindInstallPrompt() {
   });
 }
 
+function ignoreWorkspaceKey(event) {
+  // WebKit can dispatch the next key to a dialog that has already closed.
+  return event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
+    Boolean(event.target.closest?.("dialog[open]"));
+}
+
 function bindWorkspaceShell() {
   elements.saveNowButton.addEventListener("click", saveNow);
   $("#saveBackupButton").addEventListener("click", exportData);
@@ -347,9 +353,13 @@ function bindWorkspaceShell() {
   for (const trigger of [elements.privacyButton, $("#shadeMobile")]) {
     trigger.addEventListener("click", coverJournal);
   }
-  // A stray tap or Escape must not expose a page. The return button is
-  // keyboard accessible, and the browser restores focus on dismissal.
+  // A stray tap or Escape must not expose a page.
   shade.addEventListener("cancel", event => event.preventDefault());
+  shade.addEventListener("close", () => {
+    if (shade.open || !shade.contains(document.activeElement)) return;
+    const trigger = elements.privacyButton.getClientRects().length ? elements.privacyButton : toggle;
+    trigger.focus({ preventScroll: true });
+  });
   $("#sidebarFocusButton").addEventListener("click", () => {
     setSidebarOpen(false);
     toggleFocusMode(true);
@@ -379,7 +389,7 @@ function bindWorkspaceShell() {
     if (!event.target.closest(".editor-more")) $(".editor-more").open = false;
   });
   document.addEventListener("keydown", (event) => {
-    if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.target.closest?.("dialog")) return;
+    if (ignoreWorkspaceKey(event)) return;
     const dockOpen = elements.rightDock.classList.contains("is-open");
     const sideOpen = elements.body.classList.contains("is-sidebar-open");
     if (event.key === "Tab" && (dockOpen || sideOpen)) return keepPanelFocus(event, dockOpen ? elements.rightDock : sidebar);
@@ -444,8 +454,7 @@ function suggestSupportOnce() {
 function bindShortcuts() {
   window.addEventListener("keydown", (event) => {
     // While the cover is closed, the notebook under it does not take shortcuts.
-    if (preparedBook || elements.body.dataset.book !== "open" || event.defaultPrevented ||
-        event.isComposing || event.keyCode === 229 || event.target.closest?.("dialog")) return;
+    if (preparedBook || elements.body.dataset.book !== "open" || ignoreWorkspaceKey(event)) return;
     const target = event.target;
     const isEditing = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target?.isContentEditable;
     if (event.altKey && event.shiftKey && event.code === "KeyH" && !event.repeat) {
