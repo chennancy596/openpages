@@ -117,7 +117,7 @@ npm run react:build
 
 1. 在 GitHub 新建公开仓库 `openpages`，把本仓库推送到 `main` 分支。
 2. 仓库 Settings → Pages → Build and deployment → Source 选 **GitHub Actions**。
-3. 之后每次推送到 `main`，`.github/workflows/pages.yml` 会先用 Node 20 跑全部测试，通过后只发布网页需要的文件（`index.html`、`app.css`、`app.js`、`packs.js`、隐私页、清单、离线脚本、`assets/`、`generated/`），iOS/Android 工程、宣传素材和文档不会出现在网站上。
+3. 之后每次推送到 `main`，`.github/workflows/pages.yml` 会先用 Node 24 跑全部测试，通过后只打包并发布网页需要的文件（`index.html`、`app.css`、`app.js`、`packs.js`、隐私页、清单、离线脚本、`assets/`、`generated/`），iOS/Android 工程、宣传素材和文档不会出现在网站上。
 
 试用者用手机打开网址后，iPhone 在 Safari 点「分享 → 添加到主屏幕」，安卓在 Chrome 菜单选「安装应用」。首次联网加载并缓存完成后可以离线使用。清理网站数据前请先导出完整备份。
 
