@@ -73,11 +73,29 @@ function mediaTransaction(mode, work) {
   }));
 }
 
+// Plain books can use the native encoder without a callback per field. Walk
+// the JSON data, including versions and trash, without building a second JSON
+// string for the first large photo. Ambiguous content takes the full codec.
+function mayContainMedia(record) {
+  for (const key in record) {
+    const value = record[key];
+    if (typeof value === "string") {
+      if (value.startsWith(MEDIA_REF_PREFIX) || value.startsWith("data:")) return true;
+    } else if (value && typeof value === "object") {
+      if (Array.isArray(value) && !value.length) continue;
+      if (STROKE_FIELDS.has(key) || mayContainMedia(value)) return true;
+    }
+  }
+  return false;
+}
+
 // Serializes state for localStorage, moving large values out into references.
 function serializeStateForStorage(snapshot) {
-  if (!mediaStoreAvailable) return { json: JSON.stringify(snapshot), refs: new Set(), pending: new Map() };
   const refs = new Set();
   const pending = new Map();
+  if (!mediaStoreAvailable || (!storedMediaRefs.size && !mediaWritesInFlight.size && !mayContainMedia(snapshot))) {
+    return { json: JSON.stringify(snapshot), refs, pending };
+  }
   const reference = (value, id) => {
     refs.add(id);
     // The transaction may start after the next pen stroke. Freeze the array

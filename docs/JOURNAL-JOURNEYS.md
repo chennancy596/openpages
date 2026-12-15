@@ -30,6 +30,8 @@
 | --- | --- | --- |
 | 连续书写、切后台、空间不足 | 连续输入也会尝试落盘。写入失败不更新成功时间 | `scheduler`、`save-feedback` |
 | 两个窗口改同一天 | 不同续页各自保留。检测到同一页双方均修改时，保留另一份续页 | `multi-window`、`entry-drafts` |
+| 同日旧日页导入 | 仅允许未使用的日期或唯一且未改动的默认日页。周、月计划只改标题也必须拦截，重开后核对原册与页组 | `backup-restore`、`check-import-safety` |
+| 旧册仅存页组 | 保存前从活动页组补齐缺失字段，保留其他页。编号重复导致无法识别页面时停止写入，允许下载原始记录 | `multi-window`、`check-recovery` |
 | 删一项，继续写，再撤销 | 只恢复这一项，保留后续输入。翻页后不恢复到别页 | `editor-actions`、`page-content` |
 | 异步插图、双页手写 | 翻页时停止旧批次插图，未插入的图片需回原页重选。笔迹按页归属 | `editor-actions`、`ink-adaptivity` |
 | 恢复与离线更新 | 不完整备份明确提示。新版本缺脚本时保留已安装版本 | `backup-restore`、`offline-cache` |
@@ -46,13 +48,24 @@
 | `scripts/check-ink.cjs` | 更换笔尖、笔宽和颜色，刷新后核对。清除旧画布后撤销、重做 |
 | `scripts/check-paper.cjs` | 翻页、日期、纸面、模板与保存 |
 | `scripts/check-library.cjs` | 备份往返、版本、最近删除、书架、搜索、分享图、健康导入与回顾写入。打印和剪贴板用模拟接口验证 |
+| `scripts/check-recovery.cjs` | 旧健康字符串、截断 JSON、未知版本、异日损坏。核对只读提取、原始字节下载与新册 |
+| `scripts/check-offline-recovery.cjs` | 启动临时回环服务，离线缓存接管后关闭服务，验证损坏册只读导出、另存文字及拒读保护 |
+| `scripts/check-page-safety.cjs` | 七版式与加号重开、连按、非当前页管理、版本和八类写入失败 |
+| `scripts/check-eraser.cjs` | 两种笔、两种采样密度，实际墨迹、顶点空白、近邻、缩放、选择清除、重开和历史 |
+| `scripts/check-import-safety.cjs` | 健康、备份、模板的取消、只读校验、导入、回退及错误反馈 |
+| `scripts/check-interaction.cjs` | 周日可达、窄屏底栏、失败态重试、格式状态、贴纸键盘及触摸交互 |
+| `scripts/check-performance.cjs` | 同步序列化、写入成本和回读。先验证旧版引用可读，再比较同机数据 |
+
+建议逐个运行浏览器脚本，避免争用资源。性能样本预热两次，记录 21 次，每组三个数依次是 p50、p95 和最大毫秒数。`encode` 只计序列化，`sync` 从序列化到 `localStorage.setItem` 返回。每组都核对解析后全文和媒体。加 `--paired` 参数可在同一标签内交替调用完整编码路径，`control` 记录对照耗时并逐次核对字节。同步 p95 达到 50 ms 时脚本报错。新图片第一次写入 IndexedDB、页面绘制、存储落盘、系统回收、输入法和实际设备延迟需要另外测量。
 
 ## 修改时从哪里开始
 
 - `index.html` 按依赖顺序加载 `assets/journal/` 下的经典脚本，支持直接打开本地文件。`session.js` 建立会话和页面引用，`app.js` 负责启动、绑定与后台任务。部分脚本共享会话状态。React 原型的入口是 `index.react.html`。
 - `pages.js` 管理日期与续页，`editor.js` 处理录入，`calendar.js` 处理日期导航与复制，`review.js` 负责索引、摘要与目标定位。新增一种内容时，同时检查空页判断、搜索、保存和恢复。
 - `scheduler.js` 按名称合并动画帧、空闲和延迟任务。`storage.js` 在停笔 180 毫秒后安排写入，连续输入时另设 2 秒计时器触发尝试。后台限速和媒体入库会影响实际完成时间。详见[保存与翻页](save-and-navigation.md)。
-- `media.js` 管理 IndexedDB 引用，`history.js` 管理版本与最近删除，`backup.js` 负责导入导出。修改前用模拟数据验证中断、存储失败和旧备份。
+- `media.js` 管理 IndexedDB 引用。普通文字可以直接序列化，可能含有媒体的记录仍经过完整编码。保留日条目与当前页组的旧版字段，避免双向兼容问题。
+- `history.js` 的 `commitPageChange` 先构造并保存候选页，再更新界面与撤销提示。新增移除类操作要绑定稳定 ID，提交前重新核对当前记录和磁盘版本。
+- `backup-validation.js` 在独立对象上检查导入包，`recovery.js` 负责异常启动时的只读救援，`backup.js` 处理导入导出与校验回执。原始记录可能只含本机媒体引用。保留原浏览器资料，恢复到其他册时使用已还原的媒体字节。
 - 更新主站资源时，同步 `service-worker.js` 的 `RELEASE` 和 `index.html` 对应资源的版本参数。增删手帐脚本需同步 `JOURNAL_MODULES` 的顺序。用 `npm run web:build` 构建静态版，改到 React 原型时另跑 `npm run react:build`。
 
 ## 历史性能基线

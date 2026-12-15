@@ -5,18 +5,20 @@ import vm from "node:vm";
 import { webcrypto } from "node:crypto";
 
 function calendar() {
+  const store = new Map();
   const context = vm.createContext({
     document: {
       querySelector: () => null, querySelectorAll: () => [],
       createElement: () => ({ content: { textContent: "" } }), addEventListener() {},
     },
-    crypto: webcrypto, localStorage: { getItem: () => null }, setTimeout, clearTimeout,
+    crypto: webcrypto, setTimeout, clearTimeout,
+    localStorage: { getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, value) },
   });
   loadJournal(context);
   const run = code => vm.runInContext(code, context);
   run('state.selectedDate = state.calendarFocusDate = "2026-12-16"');
   run('const key = state.selectedDate, entry = currentEntry(); let renders = 0, note, undo;');
-  run('syncEntryFromForm = closeMobilePanel = setView = flushState = renderCalendar = () => {};');
+  run('syncEntryFromForm = closeMobilePanel = setView = showSavedState = setSaveState = renderCalendar = () => {};');
   run('persistState = syncCurrentPageGroup; loadEntryIntoForm = () => { renders++; };');
   run('notify = (message, action) => { note = message; undo = action?.run; };');
   run('selectDate = commitSelectedDate; selectPageGroup = commitPageGroup;');

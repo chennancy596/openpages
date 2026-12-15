@@ -71,7 +71,7 @@ async function inspect(engine) {
   }
 }
 
-Promise.all([chromium, webkit].map(inspect)).catch(error => {
+inspect(chromium).then(() => inspect(webkit)).catch(error => {
   console.error(error);
   process.exitCode = 1;
 });

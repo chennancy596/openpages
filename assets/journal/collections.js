@@ -28,26 +28,13 @@ function modePresets() {
 }
 
 const journalLayouts = (() => {
-  function showAppliedPage(key, focusKey) {
-    state.calendarFocusDate = focusKey;
-    if (key === state.selectedDate) {
-      loadEntryIntoForm();
-      setView("today");
-      persistState();
-      flushState();
-    } else {
-      selectDate(key);
-    }
-    closeMobilePanel();
-  }
-
   function generatedHeading(title, mode) {
     return !title || isDefaultDayTitle(title) || title === MODE_TITLES[mode]
       || (mode === "monthly" && /^\d{4}年\d{1,2}月 · 月计划$/.test(title))
       || (mode === "weekly" && /^\d{1,2}月\d{1,2}日–(?:\d{1,2}月)?\d{1,2}日 · 周计划$/.test(title));
   }
 
-  function applyModeTemplate(mode, template) {
+  function applyModeTemplate(mode, template, { append = false } = {}) {
     settlePageTurn();
     if (!Object.hasOwn(MODE_TITLES, mode)) return notify("这个版式还不支持，原页已保留");
     if (activeTool !== "type") setTool("type");
@@ -62,26 +49,32 @@ const journalLayouts = (() => {
     const focusKey = calendarFocusKey();
     const key = calendarStorageKey(scope, focusKey);
     const label = template ? template.name || template.title : LAYOUT_LABELS[mode];
-    if (!template && key === state.selectedDate && source.mode === mode) {
+    if (!append && !template && key === state.selectedDate && source.mode === mode) {
       closeMobilePanel();
       return notify(`${label}已经在当前页`);
     }
 
     // A blank continuation belongs to the writer. Never silently replace an
     // earlier empty spread, a saved version, or a plan sharing the same date.
-    const { entry, index: candidate } = ensureCalendarPage(key, scope);
+    const existing = state.entries[key];
+    const entries = existing ? { [key]: copyEntryForChange(existing, key) } : {};
+    const { entry, index: candidate } = ensureCalendarPage(key, scope, { entries });
     const active = entry.activePageGroup;
     let index = pageScopeForMode(entry.mode) === scope ? active : candidate;
     const group = entry.pageGroups[index];
-    const protectedPage = hasUserContent(group, key, {}) || !generatedHeading(group.title, group.mode)
-      || group.versions.length || /<(?:hr|img)\b/i.test(group.html || "");
+    const protectedPage = append || group.bookmarked || group.versions.length || Object.keys(group.drafts).length
+      || hasPageRecord(group, key);
     if (protectedPage && scope !== "day") {
       closeMobilePanel();
       return notify(`${LAYOUT_LABELS[mode]}已有记录，已保留原页`);
     }
-    const preset = !template && TEMPLATE_APPEARANCES[mode];
+    const preset = !append && !template && TEMPLATE_APPEARANCES[mode];
     const appearance = preset ? { ...preset, pageAccent: PAGE_PALETTES[preset.pagePalette] } : source;
     const fresh = createCalendarPage(key, mode, appearance);
+    if (append) {
+      const number = scopedGroupIndexes(entry, "day").length + 1;
+      fresh.title = `${shortDateLabel(key)} · 续页 ${number}`;
+    }
     if (template) {
       // Rebase automatic headings from the source template onto this date.
       const title = generatedHeading(template.title, mode) ? fresh.title : template.title;
@@ -97,12 +90,16 @@ const journalLayouts = (() => {
     }
     entry.activePageGroup = index;
     applyPageGroup(entry, entry.pageGroups[index], key);
-    showAppliedPage(key, focusKey);
+    closeMobilePanel();
+    if (!commitPageChange({ key, next: entry, focus: focusKey })) return;
+    selectedStickerId = null;
+    loadEntryIntoForm();
+    setView("today");
 
     const where = key === todayKey() ? "" : `${shortDateLabel(key)} · `;
     if (!protectedPage) return notify(`${where}这一页已换成「${label}」`);
     const added = entry.pageGroups[index];
-    const snapshot = JSON.stringify(added);
+    const snapshot = clonePageValue(added);
     notify(`${where}已在后面续两页「${label}」`, {
       label: "撤销",
       run: () => undoAddedSpread(key, added.id, previousId, snapshot),
@@ -119,18 +116,17 @@ const journalLayouts = (() => {
     const groups = pageGroupsForRead(entry, key);
     const index = groups.findIndex(group => group.id === addedId);
     if (index < 0) return;
-    if (JSON.stringify(groups[index]) !== snapshot) {
+    if (!samePageValue(groups[index], snapshot)) {
       return notify("续页已有改动，已为你保留");
     }
     const current = groups[entry.activePageGroup].id;
     const nextId = current === addedId ? previousId : current;
-    syncPageGroup(entry, key);
-    entry.pageGroups.splice(index, 1);
-    entry.activePageGroup = Math.max(0, entry.pageGroups.findIndex(group => group.id === nextId));
-    applyPageGroup(entry, entry.pageGroups[entry.activePageGroup], key);
-    dirtyEntryKeys.add(key);
+    const next = copyEntryForChange(entry, key);
+    next.pageGroups.splice(index, 1);
+    next.activePageGroup = Math.max(0, next.pageGroups.findIndex(group => group.id === nextId));
+    applyPageGroup(next, next.pageGroups[next.activePageGroup], key);
+    if (!commitPageChange({ key, next })) return;
     if (key === state.selectedDate) loadEntryIntoForm();
-    persistState();
     notify("已撤销");
   }
 
@@ -139,6 +135,9 @@ const journalLayouts = (() => {
     entry.focus = template.focus;
     entry.text = template.text;
     entry.html = template.html || textToHtml(template.text);
+    // Loading a blank editor removes its placeholder paragraph. Use that same
+    // representation here, including when reading an older saved template.
+    if (!entry.text && entry.html === "<p></p>") entry.html = "";
     entry.tags = [...template.tags];
     entry.tasks = template.tasks.map((text) => ({ id: crypto.randomUUID(), text, done: false }));
     entry.fragments = template.fragments.map((text) => ({
@@ -158,6 +157,7 @@ const journalLayouts = (() => {
   }
 
   function textToHtml(text) {
+    if (!text) return "";
     return text
       .split(/\n{2,}/)
       .map((block) => `<p>${escapeHtml(block).replace(/\n/g, "<br>")}</p>`)

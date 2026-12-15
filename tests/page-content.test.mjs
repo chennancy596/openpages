@@ -6,18 +6,20 @@ import { webcrypto } from "node:crypto";
 
 function app() {
   // Data tests do not render HTML. Real rendering is checked in a browser.
+  const store = new Map();
   const context = vm.createContext({
     document: {
       querySelector: () => null,
       querySelectorAll: () => [],
       createElement: () => ({ content: { textContent: "" } }),
     },
-    localStorage: { getItem: () => null, setItem() {} },
+    localStorage: { getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, value) },
     crypto: webcrypto,
     performance,
     setTimeout, clearTimeout, console,
   });
   loadJournal(context);
+  vm.runInContext("showSavedState = setSaveState = () => {}", context);
   return (code) => vm.runInContext(code, context);
 }
 
@@ -98,11 +100,10 @@ test("a new page starts without example tasks; continuation titles count as gene
   assert.equal(run('isDefaultDayTitle("雨天的图书馆")'), false);
 });
 
-test("deleting a page needs no confirmation and 撤销 puts it back in its place", () => {
+test("a confirmed move is bound to a single spread and undo restores its position", () => {
   const run = app();
   const result = run(`
-    let confirmCalls = 0, lastAction = null;
-    globalThis.confirm = () => { confirmCalls++; return true; };
+    let lastAction = null;
     syncEntryFromForm = loadEntryIntoForm = renderTrash = flushState = () => {};
     notify = (message, action) => { if (action) lastAction = action; };
     state.selectedDate = "2026-10-16";
@@ -112,12 +113,14 @@ test("deleting a page needs no confirmation and 撤销 puts it back in its place
     day.pageGroups = ["第一页", "第二页", "第三页"].map((text) => capturePageGroup({ ...createEntry("2026-10-16"), text, html: text }));
     day.activePageGroup = 1;
     applyPageGroup(day, day.pageGroups[1], "2026-10-16");
-    deleteCurrentPage();
+    const target = pageMoveTarget(state.selectedDate, day.pageGroups[1].id);
+    movePageToTrash(target);
+    movePageToTrash(target);
     const afterDelete = day.pageGroups.map((group) => group.text).join(",");
     lastAction.run();
-    [confirmCalls, afterDelete, day.pageGroups.map((group) => group.text).join(","), day.activePageGroup, state.trash.length].join(" | ");
+    [afterDelete, day.pageGroups.map((group) => group.text).join(","), day.activePageGroup, state.trash.length].join(" | ");
   `);
-  assert.equal(result, "0 | 第一页,第三页 | 第一页,第二页,第三页 | 1 | 0");
+  assert.equal(result, "第一页,第三页 | 第一页,第二页,第三页 | 1 | 0");
 });
 
 test("built-in templates give structure only, so an unused page stays empty", () => {

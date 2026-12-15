@@ -720,7 +720,7 @@ function bindWritingControls() {
   elements.useDailyPromptButton?.addEventListener("click", useDailyPrompt);
   elements.nextDailyPromptButton?.addEventListener("click", nextDailyPrompt);
   elements.journalEditor.addEventListener("blur", syncEntryFromForm);
-  // While typing, a phone shows the formatting row (as Notes does); otherwise the row stays folded away.
+  // Keep input state separate from toolbar visibility so undo survives blur.
   elements.journalEditor.addEventListener("focus", () => elements.body.classList.add("is-writing"));
   bindWritingViewport();
   // Keyboard users can move between the writing surface and the More menu.
@@ -757,6 +757,16 @@ function bindWritingControls() {
 }
 
 function bindEditorTools() {
+  const toggles = elements.editorToolbar.querySelectorAll("[data-editor-command][aria-pressed]");
+  function syncFormatButtons() {
+    const inEditor = elements.journalEditor.contains(window.getSelection()?.anchorNode);
+    for (const button of toggles) {
+      const active = inEditor && document.queryCommandState?.(button.dataset.editorCommand);
+      button.setAttribute("aria-pressed", String(Boolean(active)));
+    }
+  }
+  document.addEventListener("selectionchange", syncFormatButtons);
+  elements.journalEditor.addEventListener("input", syncFormatButtons);
   elements.editorToolbar.addEventListener("mousedown", (event) => {
     // Keep the selection without cancelling the touch click on WebKit.
     if (event.target.closest("[data-editor-command], [data-editor-insert], .editor-more > summary")) event.preventDefault();
@@ -766,6 +776,7 @@ function bindEditorTools() {
     if (!button) return;
     runEditorCommand(button);
     runEditorInsert(button);
+    syncFormatButtons();
     button.closest(".editor-more")?.removeAttribute("open");
   });
 

@@ -353,7 +353,7 @@ test("cleared or unreadable storage cannot be silently replaced by a stale windo
   }
 });
 
-test("a failed emergency copy cannot allow the next write to erase an unreadable original", () => {
+test("unreadable books keep their original bytes even after storage becomes writable", () => {
   const { run, storage } = app();
   storage.value = "{unreadable";
   storage.fail = true;
@@ -361,4 +361,35 @@ test("a failed emergency copy cannot allow the next write to erase an unreadable
   storage.fail = false;
   assert.equal(run("flushState()"), false);
   assert.equal(storage.value, "{unreadable");
+});
+
+test("text-only fast path matches full serialization and never misses media in trash or versions", () => {
+  const { run } = app();
+  const count = run(`
+    mediaStoreAvailable = true;
+    const large = "data:image/png;base64," + "a".repeat(2700);
+    const points = Array.from({length: 700}, (_, i) => [i, i*3, .4]);
+    const fixtures = [
+      { text: "纯文字", marks: { left: [], right: [] }, strokes: [] },
+      { text: '文字：data:，opmedia:v1:x，不是图片' },
+      { trash: [{ group: { marks: { right: [{p: points}] } } }] },
+      { versions: [{ data: { marks: { left: [{p: points}] } } }] },
+      { strokes: [{points}] },
+      { customTemplates: [{ photos: [{ src: large }] }] },
+      { stickers: [{ photo: large }] },
+      { ink: "opmedia:v1:123" },
+    ];
+    let checked = 0;
+    for (const fixture of fixtures) {
+      storedMediaRefs = new Set();
+      const fast = serializeStateForStorage(fixture);
+      storedMediaRefs = new Set(["force-full"]);
+      const baseline = serializeStateForStorage(fixture);
+      const fields = p => JSON.stringify([p.json, [...p.refs], [...p.pending]]);
+      if (fields(fast) !== fields(baseline)) throw new Error("serialization mismatch");
+      checked++;
+    }
+    checked;
+  `);
+  assert.equal(count, 8);
 });

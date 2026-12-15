@@ -175,6 +175,7 @@ function renderPageGroupNavigation() {
     const label = LAYOUT_LABELS[mode] || MODE_COPY[mode]?.editorLabel || "自由内页";
     elements.spreadPosition.textContent = `${pageRangeLabel(position)} / ${total * 2} 页`;
     elements.spreadPosition.title = label;
+    elements.spreadPosition.dataset.pages = pageRangeLabel(position) + "/" + total * 2;
     elements.spreadPosition.dataset.compact = `${position + 1}/${total}`;
   }
 
@@ -334,7 +335,18 @@ function renderDayPageShelf() {
     button.innerHTML = `<span>${pageRangeLabel(shelfIndex)}</span><strong>${escapeHtml(label)}</strong>`;
     button.setAttribute("aria-label", `打开${shortDateLabel(key)}的${label}，第 ${pageRangeLabel(shelfIndex)} 页`);
     button.addEventListener("click", () => openPageGroupForDate(key, index));
-    elements.dayPageShelfList.append(button);
+    const manage = document.createElement("button");
+    manage.type = "button";
+    manage.className = "day-page-shelf__manage";
+    manage.textContent = "···";
+    manage.title = `管理第 ${pageRangeLabel(shelfIndex)} 页`;
+    manage.setAttribute("aria-label", `${manage.title}，移到最近删除`);
+    manage.setAttribute("aria-haspopup", "dialog");
+    manage.addEventListener("click", () => requestPageMove(key, group.id));
+    const pair = document.createElement("div");
+    pair.className = "day-page-shelf__pair";
+    pair.append(button, manage);
+    elements.dayPageShelfList.append(pair);
   });
 }
 
@@ -437,10 +449,7 @@ function createCalendarPage(key, mode, appearance = {}) {
   const fresh = createEntry(key);
   fresh.mode = mode;
   journalLayouts.fillEntryFromTemplate(fresh, modePreset(mode));
-  const date = parseDate(key);
-  if (mode === "monthly") fresh.title = `${date.getFullYear()}年${date.getMonth() + 1}月 · 月计划`;
-  if (mode === "weekly") fresh.title = defaultWeekTitle(key);
-  if (pageScopeForMode(mode) === "day") fresh.title = defaultDayTitle(key);
+  fresh.title = defaultPageTitle(key, mode);
   fresh.pageStyle = mode === "monthly" ? "grid" : mode === "weekly" ? "line" : appearance.pageStyle || state.pageStyle || "dot";
   fresh.pagePalette = appearance.pagePalette || "shiro";
   fresh.pageAccent = appearance.pageAccent || PAGE_PALETTES[fresh.pagePalette] || PAGE_PALETTES.shiro;
@@ -448,13 +457,13 @@ function createCalendarPage(key, mode, appearance = {}) {
   return fresh;
 }
 
-function ensureCalendarPage(key, scale, { dailyOnly = false } = {}) {
+function ensureCalendarPage(key, scale, { dailyOnly = false, entries = state.entries } = {}) {
   const mode = { month: "monthly", week: "weekly", day: "daily" }[scale] || "daily";
-  const existing = state.entries[key];
+  const existing = entries[key];
   if (!existing) {
     const appearance = state.entries[state.selectedDate] || {};
     const fresh = createCalendarPage(key, mode, appearance);
-    state.entries[key] = fresh;
+    entries[key] = fresh;
     normalizeEntry(fresh, key);
     return { entry: fresh, index: 0 };
   }
@@ -642,7 +651,42 @@ function renderWeek() {
   });
 }
 
+// Measure the actual cards after layout. A short screen, zoom, or a long
+// entry can change the number of hidden days without a breakpoint change.
+function bindWeekOverflow() {
+  const grid = elements.weekGrid;
+  const page = grid.closest(".paper-page");
+  const more = $("#weekMore");
+  const hiddenCards = () => {
+    if (!grid.clientHeight || page.scrollTop + page.clientHeight >= page.scrollHeight - 1) return [];
+    const bottom = page.getBoundingClientRect().top + page.clientHeight;
+    return [...grid.children].filter(card => card.getBoundingClientRect().bottom > bottom + 1);
+  };
+  function update() {
+    const cards = hiddenCards();
+    more.hidden = !cards.length;
+    if (cards.length) more.textContent = "还有 " + cards.length + " 天 ↓";
+  }
+  const schedule = () => journalJobs.frame("week-overflow", update);
+  page.addEventListener("scroll", schedule, { passive: true });
+  window.addEventListener("resize", schedule);
+  if (typeof ResizeObserver === "function") {
+    const observer = new ResizeObserver(schedule);
+    observer.observe(grid);
+    observer.observe(page);
+  }
+  more.addEventListener("click", event => {
+    const next = hiddenCards()[0];
+    if (!next) return update();
+    const distance = next.getBoundingClientRect().top - page.getBoundingClientRect().top;
+    page.scrollTop += Math.min(page.clientHeight, Math.max(distance, page.clientHeight * 0.7));
+    if (!event.detail) next.querySelector(".week-day__date").focus({ preventScroll: true });
+    update();
+  });
+}
+
 function bindCalendarControls() {
+  bindWeekOverflow();
   elements.openCoverButton?.addEventListener("click", openNotebook);
   $$("[data-view-target]").forEach((button) => {
     button.addEventListener("click", () => {

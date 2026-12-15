@@ -1,0 +1,82 @@
+/* Each numbered spread has its own independent, keyboard-reachable action. */
+.day-page-shelf__pair {
+  display: flex;
+  flex: none;
+}
+
+body.editor-shell #rightDock .day-page-shelf__pair .day-page-shelf__item {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+#rightDock .day-page-shelf__manage {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid #c7d1c8;
+  border-inline-start: 0;
+  border-radius: 0 9px 9px 0;
+  background: #f5f7f1;
+  font: 700 18px/1 var(--font-ui);
+  color: #315846;
+}
+
+#rightDock .day-page-shelf__manage:hover {
+  background: #e4ede4;
+}
+
+.day-page-shelf__pair button:focus-visible,
+#pageMoveDialog button:focus-visible {
+  outline: 2px solid #244d3a;
+  outline-offset: -4px;
+}
+
+#pageMoveDialog {
+  width: min(25rem, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  padding: clamp(16px, 5vw, 26px);
+  border: 1px solid #d8ded5;
+  border-radius: 16px;
+  background: #fffefa;
+  color: #283f35;
+  box-shadow: 0 14px 54px #253d3233;
+  font: 400 15px/1.65 var(--font-ui);
+  overflow-wrap: anywhere;
+}
+
+#pageMoveDialog::backdrop { background: rgb(28 40 34 / 40%); }
+#pageMoveDialog p { margin: 0; }
+#pageMoveDialog #pageMoveDate { font-size: 14px; color: #54645b; }
+#pageMoveDialog h2 { margin: 6px 0 14px; font: 600 21px/1.45 var(--font-display, serif); }
+#pageMoveDialog #pageMoveSummary {
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: #edf2e9;
+  white-space: pre-line;
+}
+
+#pageMoveDialog form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 22px;
+}
+
+#pageMoveDialog button {
+  flex: 1 0 auto;
+  min-height: 44px;
+  padding: 8px 16px;
+  border-radius: 9px;
+  border: 1px solid #afbeb3;
+  color: #315846;
+  background: #fffefa;
+}
+
+#pageMoveDialog #confirmPageMove {
+  color: white;
+  background: #8f3f32;
+  border-color: #8f3f32;
+  outline-color: white;
+}

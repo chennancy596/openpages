@@ -1,0 +1,41 @@
+#startupFailure { width: min(420px, 92vw); max-height: 86dvh; overflow: auto; }
+#recoveryOptions { line-height: 1.65; overflow-wrap: anywhere; }
+#recoveryOptions a, #recoveryOptions summary { display: block; padding-block: 10px; color: var(--ink); text-decoration: underline; cursor: pointer; }
+#recoveryOptions pre { max-height: 28dvh; overflow: auto; white-space: pre-wrap; font: inherit; user-select: text; }
+
+#weekMore:not([hidden]) {
+  position: absolute;
+  right: 12px;
+  bottom: 10px;
+  z-index: 12;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid #becabd;
+  border-radius: 18px;
+  background: #f5f7ef;
+  color: #31533f;
+  font: 600 13px var(--font-ui);
+  box-shadow: 0 2px 6px #263e2a14;
+  cursor: pointer;
+}
+body:not([data-tool=type]) #weekMore, body:not([data-book=open]) #weekMore,
+.journal-spread:not([data-mode=weekly]) #weekMore { display: none; }
+@media print { #weekMore { display: none !important; } }
+
+/* Use the same toolbar footprint for the two sticker tool sets. */
+#cutoutTools:not(:has([data-op=move][aria-pressed=true])) [data-op^="Arrow"],
+#cutoutTools:has([data-op=move][aria-pressed=true]) button:not([data-op^=Arrow],[data-op=move],[data-op=done]) { display:none; }
+#cutoutTools button[aria-pressed=true] { background:#d8e7d9; }
+#cutoutTools [data-op^="Arrow"] { font-size:20px; }
+#cutoutTools button:focus-visible, #weekMore:focus-visible, .placed-sticker:focus-visible {
+  outline: 3px solid #315846; outline-offset: 2px;
+}
+@media (max-width:360px) {
+  #cutoutTools button { min-width:38px; }
+  #cutoutTools [data-op=done] { padding-inline:10px; }
+}
+#cutoutTools:is([data-place=left],[data-place=right]):not([hidden]) {
+  grid-template-columns: repeat(3, 40px);
+}
+#cutoutTools:is([data-place=left],[data-place=right]) button { min-width: 40px; }
+#cutoutTools:is([data-place=left],[data-place=right]) button:last-child { grid-column: auto; padding-inline: 0; }

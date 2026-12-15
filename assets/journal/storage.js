@@ -12,9 +12,7 @@ function normalizeState(saved) {
   if (!isRecord(saved.entries)) saved.entries = {};
   saved.selectedDate = saved.selectedDate || todayKey();
   saved.calendarFocusDate = saved.calendarFocusDate || saved.selectedDate;
-  saved.health = saved.health || { summaries: {}, source: "", connection: null };
-  saved.health.summaries = saved.health.summaries || {};
-  saved.health.connection = saved.health.connection || null;
+  saved.health ??= normalizeStoredHealth(null);
   saved.inkPalette = saved.inkPalette || "stationery";
   saved.inkColor = saved.inkColor || INK_PALETTES.stationery.colors[0];
   saved.inkSize = Number(saved.inkSize) || 4;
@@ -36,6 +34,8 @@ function normalizeState(saved) {
   if (saved.coverDisplay === "daily" && !saved.coverDisplayChosen) saved.coverDisplay = "always";
   saved.coverDisplay = ["daily", "always", "never"].includes(saved.coverDisplay) ? saved.coverDisplay : "always";
   saved.trash = Array.isArray(saved.trash) ? saved.trash : [];
+  ensureListIds(saved.trash);
+  ensureListIds(saved.customTemplates);
   saved.unlockedPacks = Array.isArray(saved.unlockedPacks) ? saved.unlockedPacks.filter((id) => typeof id === "string") : [];
   saved.ribbon = saved.ribbon && typeof saved.ribbon === "object" ? saved.ribbon : {};
   saved.ribbon.style = typeof saved.ribbon.style === "string" ? saved.ribbon.style : "theme";
@@ -46,33 +46,72 @@ function normalizeState(saved) {
   return saved;
 }
 
-// Keeps an unreadable payload under a separate key so the next save cannot overwrite it.
-function preserveUnreadableState(raw) {
-  if (!raw) return;
-  try {
-    localStorage.setItem(`${STORAGE_KEY}.unreadable-${Date.now()}`, raw);
-    lastStoredJournal = raw;
-  } catch {
-    // Without a recovery copy, leave the unreadable original protected.
-    lastStoredJournal = null;
+// A failed read is not a new notebook. Keep the original key untouched even
+// when a second local copy would exceed the browser quota.
+let journalReadBlocked = false;
+
+function readStoredBook(raw, allowLegacy = false) {
+  const saved = JSON.parse(raw);
+  if (saved?.version !== 1) throw new Error("Unknown journal version");
+  if (allowLegacy && (saved.entries == null || (Array.isArray(saved.entries) && !saved.entries.length))) {
+    saved.entries = {};
   }
+  if (!isRecord(saved.entries)) throw new Error("Invalid journal entries");
+  // Local data predates the backup schema and can contain media IDs. Do not
+  // coerce broken dates or discard a malformed spread in a different month.
+  for (const key of ["selectedDate", "calendarFocusDate"]) {
+    if (saved[key] != null && !validBackupDate(saved[key])) throw new Error("Invalid date");
+  }
+  for (const [date, day] of Object.entries(saved.entries)) {
+    if (!validBackupDate(date) || !isRecord(day)) throw new Error("Invalid stored day");
+    const groups = day.pageGroups ?? [];
+    if (!Array.isArray(groups)) throw new Error("Invalid stored spreads");
+    const ids = new Set();
+    for (const group of groups) {
+      if (!group?.id) continue;
+      if (ids.has(group.id)) throw new Error("Ambiguous stored spread IDs");
+      ids.add(group.id);
+    }
+    for (const page of [day, ...groups]) {
+      if (!isRecord(page) || ["text", "html", "title"].some(key => page[key] != null && typeof page[key] !== "string")) {
+        throw new Error("Unreadable page text");
+      }
+      for (const field of PAGE_ITEM_LISTS) ensureListIds(page[field]);
+      ensureListIds(page.versions);
+    }
+    const active = Number(day.activePageGroup ?? 0);
+    if (!Number.isInteger(active) || active < 0 || active >= Math.max(1, groups.length)) {
+      throw new Error("Invalid stored spread selection");
+    }
+    restoreMissingPageFields(day, groups[active]);
+  }
+  // A few older imports stored decimal strings. Migrate only known numeric
+  // fields in the detached copy. New imports have stricter type checks.
+  const summaries = saved.health?.summaries;
+  if (isRecord(summaries)) {
+    for (const summary of Object.values(summaries)) {
+      if (!isRecord(summary)) continue;
+      for (const key of ["sleepHours", "steps", "activeEnergy", "distance", "heartRateAvg"]) {
+        const value = summary[key];
+        if (typeof value === "string" && /^\d+(?:\.\d+)?$/.test(value.trim())) summary[key] = Number(value);
+      }
+    }
+  }
+  saved.health = normalizeStoredHealth(saved.health);
+  return saved;
 }
 
 function loadState() {
-  let raw = null;
+  journalReadBlocked = false;
   try {
-    raw = localStorage.getItem(STORAGE_KEY);
-    const saved = JSON.parse(raw || "null");
-    if (saved && saved.version === 1) {
-      const invalidEntries = saved.entries != null && !isRecord(saved.entries);
-      normalizeState(saved);
-      if (invalidEntries) preserveUnreadableState(raw);
-      else lastStoredJournal = raw;
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw !== null) {
+      const saved = normalizeState(readStoredBook(raw, true));
+      lastStoredJournal = raw;
       return saved;
     }
-    if (saved) preserveUnreadableState(raw);
   } catch {
-    preserveUnreadableState(raw);
+    journalReadBlocked = true;
   }
 
   return {
@@ -212,7 +251,8 @@ function mergeWindowPages(date, local, remote, draftOnly, base) {
     for (const other of incomingById.values()) {
       const prior = baseline.get(other.id);
       if (prior && !spreadChanged(prior, other)) continue;
-      if (!hasUserContent(other, date) && !other.versions.length) continue;
+      // A new or independently changed spread belongs to the other writer,
+      // even when it has only a heading, paper choice or blank continuation.
       retained.push(other);
     }
     target.pageGroups = retained.length ? retained : remote?.pageGroups || [];
@@ -225,9 +265,9 @@ function mergeWindowPages(date, local, remote, draftOnly, base) {
   return target;
 }
 
-// Trash items are immutable. Keep additions on either side, and do not
-// resurrect a restored or deliberately purged item from a stale window.
-function mergeTrash(base, local, remote) {
+// Trash items and saved templates are immutable. Keep additions on either
+// side, without resurrecting a removed item from a stale window.
+function mergeSavedItems(base, local, remote) {
   const previous = new Set(base.map(item => item.id));
   const current = new Set(local.map(item => item.id));
   const incoming = new Set(remote.map(item => item.id));
@@ -244,7 +284,7 @@ function mergeBookPreferences(base, local, remote) {
     "ribbon", "binding", "theme", "paperTone", "coverStyle", "coverTheme", "customCoverColor",
     "coverDisplay", "coverDisplayChosen", "decorativePrints", "decorativePrintsChosen", "pageStyle",
     "pageIllustration", "inkPalette", "inkColor", "inkSize", "inkBrush", "inkSmoothing",
-    "customInkColors", "customTemplates",
+    "customInkColors",
   ]) {
     const before = JSON.stringify(base[key]);
     if (local[key] !== undefined && JSON.stringify(local[key]) !== before && JSON.stringify(remote[key]) === before) {
@@ -274,7 +314,10 @@ function adoptExternalState(saved, refs, { keepEdited = false, raw } = {}) {
       else delete saved.entries[dirtyKey];
     });
     const prior = normalizeState(base || {});
-    saved.trash = mergeTrash(prior.trash, state.trash, saved.trash);
+    saved.trash = mergeSavedItems(prior.trash, state.trash, saved.trash);
+    if (prior.restoreId === saved.restoreId) {
+      saved.customTemplates = mergeSavedItems(prior.customTemplates, state.customTemplates, saved.customTemplates);
+    }
     mergeBookPreferences(prior, state, saved);
   } else if (localEntry && saved.entries[key]) {
     const remoteEntry = saved.entries[key];
@@ -300,8 +343,7 @@ function adoptExternalState(saved, refs, { keepEdited = false, raw } = {}) {
 
 function parseStoredJournal(raw) {
   try {
-    const saved = JSON.parse(raw || "null");
-    return saved?.version === 1 && isRecord(saved.entries) ? saved : null;
+    return readStoredBook(raw);
   } catch {
     return null;
   }
@@ -378,17 +420,17 @@ function checkStoredRevision() {
 
 // Both a regular edit and a confirmed import cross the same durable boundary.
 // A replacement must never fall through to the ordinary multi-window merger.
-function prepareJournalWrite() {
-  for (const key of new Set([...dirtyEntryKeys, state.selectedDate])) {
-    syncPageGroup(state.entries[key], key);
+function prepareJournalWrite(snapshot = state) {
+  for (const key of new Set([...dirtyEntryKeys, snapshot.selectedDate])) {
+    syncPageGroup(snapshot.entries[key], key);
   }
   const previousTime = Date.parse(knownStoredRevision);
   const savedAt = new Date(Math.max(Date.now(), Number.isFinite(previousTime) ? previousTime + 1 : 0)).toISOString();
-  return { ...serializeStateForStorage({ ...state, lastSavedAt: savedAt }), savedAt };
+  return { ...serializeStateForStorage({ ...snapshot, lastSavedAt: savedAt }), savedAt };
 }
 
 function commitJournalWrite(payload) {
-  if (payload.pending.size || !isStoredSnapshot(lastStoredJournal)) throw new Error("Journal changed during save");
+  if (journalReadBlocked || payload.pending.size || !isStoredSnapshot(lastStoredJournal)) throw new Error("Journal changed during save");
   localStorage.setItem(STORAGE_KEY, payload.json);
   lastStoredJournal = payload.json;
   state.lastSavedAt = knownStoredRevision = payload.savedAt;
@@ -407,6 +449,7 @@ function showSavedState(updateRecent) {
 }
 
 function flushState(manual = false) {
+  if (journalReadBlocked) return false;
   journalJobs.cancel("autosave");
   journalJobs.cancel("save-deadline");
   if (!mediaHydrated && missingBookMedia) {

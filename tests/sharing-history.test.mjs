@@ -5,19 +5,20 @@ import { webcrypto } from "node:crypto";
 import { loadJournal } from "./helpers/journal.mjs";
 
 function notebook(nodes = {}, browser = {}) {
+  const store = new Map();
   const context = vm.createContext({
     document: {
       querySelector: selector => nodes[selector.slice(1)] ?? null,
       querySelectorAll: () => [],
       createElement: () => ({ content: { textContent: "" } }),
     },
-    localStorage: { getItem: () => null, setItem() {} },
+    localStorage: { getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, value) },
     crypto: webcrypto,
     ...browser,
   });
   const run = code => vm.runInContext(code, context);
   loadJournal(context);
-  run(`syncEntryFromForm = notify = loadEntryIntoForm = persistState = () => {};
+  run(`syncEntryFromForm = notify = loadEntryIntoForm = persistState = showSavedState = setSaveState = () => {};
        const page = currentEntry();`);
   return run;
 }

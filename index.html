@@ -30,6 +30,7 @@
             dialog.addEventListener("cancel", event => event.preventDefault());
             dialog.querySelector("button").onclick = () => location.reload();
             dialog.showModal();
+            try { showJournalRecovery(dialog); } catch { /* A core script may be missing. */ }
           };
           if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", show, { once: true });
           else show();
@@ -51,9 +52,13 @@
         };
       })();
     </script>
-    <link rel="stylesheet" href="./app.css?v=20261214-ready2" />
-    <link rel="stylesheet" href="./assets/journal/settings.css?v=20261214-ready2" />
-    <link rel="stylesheet" href="./assets/journal/controls.css?v=20261214-ready2" />
+    <link rel="stylesheet" href="./app.css?v=20261215-guard1" />
+    <link rel="stylesheet" href="./assets/journal/settings.css?v=20261215-guard1" />
+    <link rel="stylesheet" href="./assets/journal/controls.css?v=20261215-guard1" />
+    <link rel="stylesheet" href="./assets/journal/ink-controls.css?v=20261215-guard1" />
+    <link rel="stylesheet" href="./assets/journal/page-actions.css?v=20261215-guard1" />
+    <link rel="stylesheet" href="./assets/journal/backup-actions.css?v=20261215-guard1" />
+    <link rel="stylesheet" href="./assets/journal/refinements.css?v=20261215-guard1" />
   </head>
   <body class="editor-shell" data-input-mode="write" data-view="today" data-page="dot" data-theme="daylight" data-book="closed">
     <svg class="icon-sprite" aria-hidden="true">
@@ -163,6 +168,7 @@
       <h2 id="startupTitle">手帐未能完整打开</h2>
       <p>请重新载入页面。无需清除浏览器数据。</p>
       <button class="wide-button" type="button" autofocus>重新载入</button>
+      <div id="recoveryOptions" hidden></div>
     </dialog>
     <div class="app-shell" inert>
       <aside id="notebookSidebar" class="sidebar" aria-label="日期与最近页面">
@@ -267,13 +273,13 @@
             <div class="editor-toolbar" aria-label="正文排版工具">
               <button type="button" data-editor-command="undo" title="撤销" aria-label="撤销正文编辑"><svg><use href="#icon-undo"></use></svg><span>撤销</span></button>
               <button type="button" data-editor-command="redo" title="重做" aria-label="重做正文编辑"><svg><use href="#icon-redo"></use></svg><span>重做</span></button>
-              <button type="button" data-editor-command="bold" title="加粗"><strong>B</strong><span>加粗</span></button>
-              <button type="button" data-editor-command="italic" title="斜体"><em>I</em><span>斜体</span></button>
-              <button type="button" data-editor-command="insertUnorderedList" title="项目符号" aria-label="项目符号"><svg aria-hidden="true"><use href="#icon-list"></use></svg><span>清单</span></button>
+              <button type="button" data-editor-command="bold" title="加粗" aria-label="加粗" aria-pressed="false"><strong>B</strong><span>加粗</span></button>
+              <button type="button" data-editor-command="italic" title="斜体" aria-label="斜体" aria-pressed="false"><em>I</em><span>斜体</span></button>
+              <button type="button" data-editor-command="insertUnorderedList" title="项目符号" aria-label="项目符号" aria-pressed="false"><svg aria-hidden="true"><use href="#icon-list"></use></svg><span>清单</span></button>
               <details class="editor-more">
                 <summary title="更多排版" aria-label="更多排版"><svg aria-hidden="true"><use href="#icon-more"></use></svg><span>更多</span></summary>
                 <div class="editor-more__menu">
-                  <button type="button" data-editor-command="insertOrderedList" title="编号列表"><svg aria-hidden="true"><use href="#icon-list-ordered"></use></svg><span>编号列表</span></button>
+                  <button type="button" data-editor-command="insertOrderedList" title="编号列表" aria-pressed="false"><svg aria-hidden="true"><use href="#icon-list-ordered"></use></svg><span>编号列表</span></button>
                   <button type="button" data-editor-command="formatBlock" data-editor-value="blockquote" title="引用"><svg aria-hidden="true"><use href="#icon-quote"></use></svg><span>引用</span></button>
                   <button type="button" data-editor-command="backColor" data-editor-value="#e6d2a4" title="标注"><svg aria-hidden="true"><use href="#icon-highlight"></use></svg><span>荧光标注</span></button>
                   <button type="button" data-editor-insert="divider" title="分隔线"><svg aria-hidden="true"><use href="#icon-divider"></use></svg><span>分隔线</span></button>
@@ -599,6 +605,7 @@
               <section class="collection-view" id="collectionView" aria-label="专用内页" hidden></section>
             </section>
 
+            <button id="weekMore" type="button" aria-controls="weekGrid" hidden></button>
             <div class="sticker-layer" id="stickerLayer" aria-label="贴纸层"></div>
           </article>
 
@@ -638,7 +645,7 @@
                   <div><dt>存储位置</dt><dd id="storageWhere">当前浏览器 · 本机</dd></div>
                   <div><dt>已用空间</dt><dd id="storageUsage">计算中…</dd></div>
                   <div><dt>跨设备同步</dt><dd>未启用</dd></div>
-                  <div><dt>上次导出备份</dt><dd id="lastBackupTime">还没有导出过</dd></div>
+                  <div><dt>整本备份校验</dt><dd id="lastBackupTime">尚未校验</dd></div>
                 </dl>
                 <details class="page-history" id="pageHistory">
                   <summary><span>本页历史</span><small id="pageHistoryMeta">暂无</small></summary>
@@ -844,10 +851,10 @@
             </summary>
             <button class="wide-button" id="saveTemplateButton" type="button">
               <svg><use href="#icon-download"></use></svg>
-              保存当前页为模板
+              存为我的模板（含内容）
             </button>
             <div class="settings-actions compact-actions">
-              <button class="wide-button" id="exportTemplatePackButton" type="button" title="导出内置模板和自定义模板">
+              <button class="wide-button" id="exportTemplatePackButton" type="button" title="选择模板并预览导出内容">
                 <svg><use href="#icon-download"></use></svg>
                 导出模板包
               </button>
@@ -857,6 +864,7 @@
                 <input id="templatePackInput" type="file" accept="application/json" />
               </label>
             </div>
+            <p class="settings-note" id="templateImportStatus" role="status"></p>
           </details>
         </section>
 
@@ -923,10 +931,19 @@
               </button>
               <p class="settings-note" id="backupScope">JSON 文件包含本册的照片、手写、草稿和已导入的健康摘要，请妥善保管。</p>
               <label class="settings-file settings-action">
+                <svg aria-hidden="true"><use href="#icon-download"></use></svg>只读校验备份文件
+                <input id="verifyBackupInput" type="file" accept=".json,application/json" aria-label="只读校验备份文件" />
+              </label>
+              <p class="settings-note" id="backupDates">可核对文件结构、日期和内容数量。选择本次生成的整本文件，还能比对文件内容。</p>
+              <label class="backup-target">整本恢复至
+                <select id="backupTarget"><option value="copy">新手帐（保留原册）</option><option value="current">替换当前手帐</option></select>
+              </label>
+              <label class="settings-file settings-action">
                 <svg aria-hidden="true"><use href="#icon-upload"></use></svg>导入备份或旧日页
                 <input id="importInput" type="file" accept=".json,application/json" aria-label="导入备份或旧日页" aria-describedby="restoreScope" />
               </label>
-              <p class="settings-note" id="restoreScope">恢复整本备份会替换当前手帐。要保留两本，请先到书架新建手帐。</p>
+              <p class="settings-note" id="restoreScope">仅选择「替换」时，恢复整本备份会替换当前手帐，原册副本保留在书架。旧日页只导入本册未使用的日期或未改动的默认日页，同日有计划或续页时请先新建手帐。</p>
+              <p class="settings-note" id="backupStatus" role="status"></p>
             </div>
           </details>
 
@@ -944,12 +961,22 @@
                 <button class="settings-action" id="restoreLastVersionButton" type="button">查看本页历史</button>
               </div>
               <p class="settings-note" id="versionCount">编辑时自动留存</p>
-              <button class="settings-action settings-delete" id="deleteCurrentPageButton" type="button">
-                <svg aria-hidden="true"><use href="#icon-trash"></use></svg>删除当前页
+              <button class="settings-action settings-delete" id="deleteCurrentPageButton" type="button" aria-haspopup="dialog">
+                <svg aria-hidden="true"><use href="#icon-trash"></use></svg>将当前双页移到最近删除…
               </button>
-              <p class="settings-note">删除后 30 天内，可以从「最近删除」恢复。</p>
+              <p class="settings-note">移走左右两页前可先核对内容。只擦一面的笔迹，请使用橡皮。</p>
             </div>
           </details>
+          <dialog id="pageMoveDialog" aria-labelledby="pageMoveTitle" aria-describedby="pageMoveDate pageMoveSummary pageMoveScope">
+            <p id="pageMoveDate"></p>
+            <h2 id="pageMoveTitle"></h2>
+            <p id="pageMoveSummary"></p>
+            <p id="pageMoveScope">左右两页及其关联内容一起移走，其他内页不变。30 天内可从「最近删除」恢复。</p>
+            <form method="dialog">
+              <button type="submit" autofocus>取消</button>
+              <button id="confirmPageMove" type="button">移到最近删除</button>
+            </form>
+          </dialog>
 
           <details class="settings-group">
             <summary><svg aria-hidden="true"><use href="#icon-sun"></use></svg><span>外观</span><small>封面、纸张与桌面</small></summary>
@@ -1067,15 +1094,18 @@
                   </button>
                   <button class="wide-button" id="manageHealthButton" type="button" hidden>管理授权</button>
                 </div>
-                <div class="health-import-status" id="healthImportStatus">健康数据仅在授权后读取，并保存在当前设备。</div>
+                <div class="health-import-status" id="healthImportStatus" role="status">健康数据仅在授权后读取，并保存在当前设备。</div>
               </section>
               <details class="legacy-health-import">
                 <summary>从 Apple 健康 XML 恢复旧数据</summary>
+                <p class="settings-note">默认逐日合并，保留未提供的指标。遇到数值冲突会先请你确认。</p>
+                <label class="health-replace"><input type="checkbox" id="replaceHealth" />本次替换全部健康摘要</label>
                 <label class="settings-file settings-action">
                   <svg><use href="#icon-upload"></use></svg>
                   <span>选择 export.xml</span>
                   <input aria-label="选择 Apple 健康 export.xml 文件" id="healthInput" type="file" accept=".xml,text/xml,application/xml" />
                 </label>
+                <button class="settings-action" id="undoHealthImport" type="button" hidden>撤销上次健康导入</button>
               </details>
               <button class="settings-action" id="healthWeeklyReportButton" type="button" aria-describedby="weeklyReportNote">将七日健康回顾写入当前页</button>
               <p class="settings-note" id="weeklyReportNote">截至当前日期，近七天有健康摘要时可用。</p>
@@ -1195,29 +1225,31 @@
 
     <script src="./generated/runtime-bridge-v2.js?v=20260715-studio23-final" defer></script>
     <script src="./packs.js?v=20261212-journal3" defer></script>
-    <script src="./assets/journal/scheduler.js?v=20261214-ready2" defer></script>
-    <script src="./assets/journal/catalog.js?v=20261214-ready2" defer></script>
-    <script src="./assets/journal/pages.js?v=20261214-ready2" defer></script>
-    <script src="./assets/journal/media.js?v=20261214-ready2" defer></script>
-    <script src="./assets/journal/storage.js?v=20261214-ready2" defer></script>
-    <script src="./assets/journal/book.js?v=20261214-ready2" defer></script>
-    <script src="./assets/journal/calendar.js?v=20261214-ready2" defer></script>
-    <script src="./assets/journal/editor.js?v=20261214-ready2" defer></script>
-    <script src="./assets/journal/collections.js?v=20261214-ready2" defer></script>
-    <script src="./assets/journal/review.js?v=20261214-ready2" defer></script>
-    <script src="./assets/journal/history.js?v=20261214-ready2" defer></script>
-    <script src="./assets/journal/health.js?v=20261214-ready2" defer></script>
-    <script src="./assets/journal/stickers.js?v=20261214-ready2" defer></script>
-    <script src="./assets/journal/stationery.js?v=20261214-ready2" defer></script>
-    <script src="./assets/journal/marks.js?v=20261214-ready2" defer></script>
-    <script src="./assets/journal/ink.js?v=20261214-ready2" defer></script>
-    <script src="./assets/journal/sharing.js?v=20261214-ready2" defer></script>
-    <script src="./assets/journal/backup.js?v=20261214-ready2" defer></script>
-    <script src="./assets/journal/appearance.js?v=20261214-ready2" defer></script>
-    <script src="./assets/journal/notebooks.js?v=20261214-ready2" defer></script>
-    <script src="./assets/journal/workspace.js?v=20261214-ready2" defer></script>
-    <script src="./assets/journal/session.js?v=20261214-ready2" defer></script>
-    <script src="./app.js?v=20261214-ready2" defer></script>
+    <script src="./assets/journal/scheduler.js?v=20261215-guard1" defer></script>
+    <script src="./assets/journal/catalog.js?v=20261215-guard1" defer></script>
+    <script src="./assets/journal/pages.js?v=20261215-guard1" defer></script>
+    <script src="./assets/journal/media.js?v=20261215-guard1" defer></script>
+    <script src="./assets/journal/backup-validation.js?v=20261215-guard1" defer></script>
+    <script src="./assets/journal/recovery.js?v=20261215-guard1" defer></script>
+    <script src="./assets/journal/storage.js?v=20261215-guard1" defer></script>
+    <script src="./assets/journal/book.js?v=20261215-guard1" defer></script>
+    <script src="./assets/journal/calendar.js?v=20261215-guard1" defer></script>
+    <script src="./assets/journal/editor.js?v=20261215-guard1" defer></script>
+    <script src="./assets/journal/collections.js?v=20261215-guard1" defer></script>
+    <script src="./assets/journal/review.js?v=20261215-guard1" defer></script>
+    <script src="./assets/journal/history.js?v=20261215-guard1" defer></script>
+    <script src="./assets/journal/health.js?v=20261215-guard1" defer></script>
+    <script src="./assets/journal/stickers.js?v=20261215-guard1" defer></script>
+    <script src="./assets/journal/stationery.js?v=20261215-guard1" defer></script>
+    <script src="./assets/journal/marks.js?v=20261215-guard1" defer></script>
+    <script src="./assets/journal/ink.js?v=20261215-guard1" defer></script>
+    <script src="./assets/journal/sharing.js?v=20261215-guard1" defer></script>
+    <script src="./assets/journal/backup.js?v=20261215-guard1" defer></script>
+    <script src="./assets/journal/appearance.js?v=20261215-guard1" defer></script>
+    <script src="./assets/journal/notebooks.js?v=20261215-guard1" defer></script>
+    <script src="./assets/journal/workspace.js?v=20261215-guard1" defer></script>
+    <script src="./assets/journal/session.js?v=20261215-guard1" defer></script>
+    <script src="./app.js?v=20261215-guard1" defer></script>
     <dialog id="privacyShade" aria-labelledby="shadeTitle">
       <form method="dialog">
         <div class="shade-book" aria-hidden="true">
@@ -1270,6 +1302,19 @@
         <button>返回</button><button id="guideStickers" type="button">去挑贴纸</button>
       </form>
     </dialog>
+    <dialog class="notepaper" id="templateExportDialog" aria-labelledby="templateExportTitle">
+      <h2 id="templateExportTitle">导出模板</h2>
+      <p>默认只分享版式，名称会换成通用名。照片、手写和草稿始终保留在本册。</p>
+      <div id="templateChoices" role="group" aria-label="要导出的模板"></div>
+      <label class="template-consent"><input id="templateWithContent" type="checkbox" disabled />
+        附上所选「我的模板」的名称、标题、正文、标签、待办、摘记和身心指标</label>
+      <p id="templateExportSummary" role="status"></p>
+      <details><summary>查看文件全文</summary><pre id="templatePreview" tabindex="0" aria-label="导出文件预览"></pre></details>
+      <form method="dialog">
+        <button type="submit" autofocus>取消</button>
+        <button id="downloadTemplates" type="button">下载所选模板</button>
+      </form>
+    </dialog>
     <dialog class="notepaper" id="shareDialog" aria-labelledby="shareDialogTitle">
       <h2 id="shareDialogTitle">分享卡预览</h2>
       <p id="cardSummary" role="status"></p>
@@ -1280,6 +1325,13 @@
       <form method="dialog"><button>返回</button><button type="button" id="cardSiteLink" title="只复制开页网址，不含日记内容">复制开页网址</button><a id="saveCard">保存图片</a></form>
     </dialog>
     <div id="cutoutTools" hidden role="group" aria-label="调整贴纸">
+      <button type="button" data-op="move" aria-label="微调位置" title="微调位置" aria-pressed="false">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3"/></svg>
+      </button>
+      <button type="button" data-op="ArrowLeft" aria-label="左移">←</button>
+      <button type="button" data-op="ArrowUp" aria-label="上移">↑</button>
+      <button type="button" data-op="ArrowDown" aria-label="下移">↓</button>
+      <button type="button" data-op="ArrowRight" aria-label="右移">→</button>
       <button type="button" data-op="-0.15" aria-label="缩小" title="缩小"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
       <button type="button" data-op="0.15" aria-label="放大" title="放大"><svg aria-hidden="true"><use href="#icon-plus"></use></svg></button>
       <button type="button" data-op="rotate" aria-label="顺时针旋转 15 度" title="顺时针旋转 15 度">

@@ -1,0 +1,39 @@
+/* The selected scope stays explicit even when one leaf is folded away. */
+.ink-clear {
+  color-scheme: light;
+  width: min(25rem, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: clamp(16px, 5vw, 26px);
+  border: 1px solid #d8ded5;
+  border-radius: 16px;
+  background: #fffefa;
+  color: #283f35;
+  box-shadow: 0 14px 54px #253d3233;
+  font: 400 15px/1.65 var(--font-ui);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.ink-clear::backdrop { background: rgb(28 40 34 / 40%); }
+.ink-clear h2 { margin: 0; font: 600 21px/1.45 var(--font-display, serif); }
+.ink-clear p { margin: 8px 0 16px; font-size: 14px; line-height: 1.6; }
+.ink-clear fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 6px; }
+.ink-clear label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 6px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.ink-clear input { width: 18px; height: 18px; margin: 0; accent-color: var(--op-forest); }
+.ink-clear label span { margin-left: auto; font-variant-numeric: tabular-nums; }
+.ink-clear label:has(:checked) { border-color: var(--op-forest); background: var(--op-sage); }
+.ink-clear label:has(:disabled) { opacity: .6; cursor: default; }
+.ink-clear form > div { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+.ink-clear button { flex: 1 0 auto; min-height: 44px; padding: 8px 16px; color: var(--op-forest); border-radius: 9px; border: 1px solid #afbeb3; background: #fffefa; }
+.ink-clear [type="submit"] { background: #8f3f32; color: white; border-color: #8f3f32; }
+.ink-clear [type="submit"]:disabled { background: #676963; }
+.ink-clear :focus-visible { outline: 2px solid var(--op-forest); outline-offset: 3px; }

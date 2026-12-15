@@ -24,6 +24,7 @@ function bindControls() {
 }
 
 async function startApp() {
+  if (journalReadBlocked) throw new Error("Stored notebook could not be read safely");
   await hydrateStoredMedia();
   journalAppearance.applyGlobalSettings();
   setSaveState(state.lastSavedAt ? "saved" : "ready");

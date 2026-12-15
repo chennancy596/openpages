@@ -163,6 +163,7 @@ body:not([data-tool="pen"]) .pen-settings { display: none; }
 #inkColorPalette button, #savedInkColors button { min-width: 0; width: 100%; background: transparent; }
 .pen-options #clearInkButton { margin-top: 6px; color: #913f37; background: none; }
 .editor-toolbar { gap: 2px; }
+.editor-toolbar button[aria-pressed="true"] { color: #214b37; background: #dce9df; box-shadow: inset 0 -2px #315846; }
 .editor-toolbar strong, .editor-toolbar em { font-size: 16px; }
 .editor-toolbar em { font-family: Georgia,serif; }
 .editor-more { position: relative; }
@@ -342,21 +343,25 @@ body.editor-shell .save-details__panel { overflow: auto; max-height: min(68dvh, 
   .editor-toolbar { justify-content: center; }
   .tool-dock__ink { grid-column-end: 3; padding-bottom: 4px; }
   .tool-dock__ink > :last-child { padding-right: 4px; }
-  body:not(.is-writing) .editor-toolbar { display: none; }
-  body.is-short-writing .topbar, body.is-compact-writing .document-tools :is(.tool-dock__tools, .insert-tools),
-  body.is-compact-writing .document-footer:not(:has([data-state=error])) { display: none; }
+  body:has(#journalSpread[data-mobile-page=ink]) .editor-toolbar { display: none; }
+  body.is-compact-writing .document-tools :is(.tool-dock__tools, .insert-tools) { display: none; }
   .document-footer { gap: 4px; min-height: calc(52px + env(safe-area-inset-bottom)); }
   .spread-position { padding: 0 2px; font-size: 12px; }
   .spread-nav { gap: 0; }
+  .spread-nav button { min-width: clamp(29px, 9vw, 42px); }
+  .document-footer:has([data-state=error]) .save-controls { flex-direction: column; padding-block: 2px; }
+  body.editor-shell .document-footer:has([data-state=error]) .save-details > summary { height: 28px; min-height: 28px !important; padding-block: 0; }
+  #saveNowButton { height: 28px; min-width: 42px; padding: 0; font-size: 0; }
+  #saveNowButton::after { content: "重试"; font-size: 12px; }
+  .spread-position { min-width: 0; }
   .mobile-page-switcher button { min-width: 44px; padding-inline: 7px; }
   #addSpreadButton { padding: 0; }
   #addSpreadButton strong, #openTasksButton span { display: none; }
   #openTasksButton { padding: 0; }
-  .spread-nav:has(#prevSpreadButton:not(:disabled),#nextSpreadButton:not(:disabled)) .spread-position { display: none; }
   .save-controls { gap: 0; }
   body.editor-shell .save-details > summary { gap: 4px; min-width: 42px; }
-  body.editor-shell .document-footer .save-details__panel { position: fixed; left: auto; right: 12px; bottom: calc(60px + env(safe-area-inset-bottom)) !important; }
-  .document-footer:has([data-state=error]) .spread-position { display: none; }
+  body.editor-shell .document-footer .save-details__panel { position: absolute; left: auto; right: 0; bottom: calc(100% + 10px) !important;
+    max-height: min(68dvh, 550px, 100dvh - 104px); }
 }
 @media (max-width:540px) {
   .calendar-scale-nav button { font-size: 0; min-width: 38px; }
@@ -369,7 +374,7 @@ body.editor-shell .save-details__panel { overflow: auto; max-height: min(68dvh, 
   .insert-tools button { flex-direction: column; gap: 2px; min-width: 48px; }
   .insert-tools [data-place-photo] { background: transparent; }
   #spreadPosition { font-size: 0; }
-  #spreadPosition::after { content: attr(data-compact); font: 500 12px var(--font-ui); }
+  #spreadPosition::after { content: attr(data-pages); font: 500 12px var(--font-ui); }
   .spread-nav:has(#prevSpreadButton:disabled):has(#nextSpreadButton:disabled) #spreadPosition::after { content: "1–2 页"; }
 }
 @media (max-width:410px) {
@@ -378,8 +383,6 @@ body.editor-shell .save-details__panel { overflow: auto; max-height: min(68dvh, 
   .top-date { padding: 0; }
   .date-nav:has(#todayButton:not([hidden])) button { min-width: 34px; }
   .mobile-page-switcher button { min-width: 40px; padding: 0 5px; }
-  .spread-nav:has(#prevSpreadButton:not(:disabled),#nextSpreadButton:not(:disabled)) .spread-position { display: none; }
-  .document-footer:has([data-state=error]) :is(#bookmarkPageButton, #openTasksButton) { display: none; }
 }
 @media (max-width:365px) {
   .document-chrome, .document-footer { --inset: 4px; --button: 36px; }
@@ -390,8 +393,10 @@ body.editor-shell .save-details__panel { overflow: auto; max-height: min(68dvh, 
   .topbar { gap: 0; }
   .date-nav:has(#todayButton:not([hidden])) button { min-width: 31px; }
   .date-nav:has(#todayButton:not([hidden])) #todayButton { min-width: 28px; }
-  .spread-position { display:none; }
-  .mobile-page-switcher button { padding-inline: 4px; min-width: 34px; font-size: 12px; }
+  .mobile-page-switcher button { padding-inline: 3px; min-width: 32px; font-size: 12px; }
+  .document-footer { gap: 1px; }
+  #spreadPosition::after { content: attr(data-compact); }
+  .spread-nav button { min-width: 28px; }
 }
 @media (max-height:480px) and (min-width:600px) {
   .topbar { height: 40px; }

@@ -14,7 +14,9 @@ function downloadFile(content, filename, type) {
 }
 
 function downloadJson(payload, filename) {
-  downloadFile(JSON.stringify(payload, null, 2), filename, "application/json");
+  const json = JSON.stringify(payload, null, 2);
+  downloadFile(json, filename, "application/json");
+  return json;
 }
 
 // CSS decorations use a local sprite (scripts/build-card-stickers.cjs).

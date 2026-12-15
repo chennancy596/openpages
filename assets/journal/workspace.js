@@ -61,28 +61,6 @@ function appendEmptyState(parent, text, tagName = "li") {
 
 function bindJournalExtras() {
   journalNotebooks.bind();
-  $("#cutoutTools").onclick = (event) => {
-    const op = event.target.closest("button")?.dataset.op;
-    const item = currentEntry().stickers.find((sticker) => sticker.id === selectedStickerId);
-    if (!op || !item) return;
-    if (op === "delete") return journalStickers.deleteSelectedSticker();
-    if (op === "done") selectedStickerId = null;
-    else {
-      if (op === "rotate") item.rotate = (Number(item.rotate || 0) + 15) % 360;
-      else {
-        const selected = elements.stickerLayer.querySelector(".is-selected");
-        item.scale = clamp(Number(selected.style.scale) + Number(op), 0.6, Number(selected.dataset.maxScale));
-      }
-      persistState();
-    }
-    journalStickers.renderStickers();
-  };
-  document.addEventListener("pointerdown", (event) => {
-    if (!selectedStickerId || event.target.closest(".placed-sticker,#cutoutTools,#rightDock,dialog,[data-open-mobile-panel]")) return;
-    selectedStickerId = null;
-    elements.stickerLayer.querySelector(".is-selected")?.classList.remove("is-selected");
-    journalStickers.updateStickerTools();
-  }, true);
   if (typeof ResizeObserver === "function") new ResizeObserver(() => { if (!dragSticker) journalStickers.renderStickers(); }).observe(elements.stickerLayer);
 }
 
@@ -212,6 +190,11 @@ function setMobilePage(page) {
   });
   markTools.setOptionsOpen(false);
   if (elements.stickerLayer) journalStickers.renderStickers();
+  // ResizeObserver fires later. The newly visible canvas must take the very
+  // first stroke or eraser tap, even immediately after switching leaves.
+  if (elements.body.dataset.tool && elements.body.dataset.tool !== "type") {
+    renderMarks(null, page === "ink" ? "right" : "left");
+  }
 }
 
 function isTouchNotebook() {
@@ -477,14 +460,10 @@ function bindShortcuts() {
       event.preventDefault();
       toggleFocusMode();
     }
+    if (!isEditing && journalStickers.handleKey(event)) return;
     // Date shortcuts only act outside text fields: there, arrows and Option+arrows move the caret.
     const isFormControl = isEditing || target?.closest?.(".document-chrome, .document-footer") || target instanceof HTMLSelectElement || target?.closest?.("[role=radiogroup]");
     if (!isFormControl && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
-      if ((event.key === "Delete" || event.key === "Backspace") && selectedStickerId &&
-          !target.closest?.(".sidebar, .document-chrome, .document-footer, details[open]")) {
-        event.preventDefault();
-        journalStickers.deleteSelectedSticker();
-      }
       if (event.key === "ArrowLeft") { event.preventDefault(); shiftDate(-1); }
       if (event.key === "ArrowRight") { event.preventDefault(); shiftDate(1); }
       if (event.key.toLowerCase() === "t") goToToday();

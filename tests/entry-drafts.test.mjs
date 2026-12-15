@@ -90,9 +90,9 @@ test("draft stays with its page through date and spread changes, trash, restore 
   run('commitSelectedDate("2026-12-13"); currentEntry().pageGroups.push(capturePageGroup(createEntry(state.selectedDate))); commitPageGroup(1)');
   assert.equal(input("task").value, "");
   type("task", "续页");
-  run("deleteCurrentPage()");
+  run("movePageToTrash(pageMoveTarget(state.selectedDate, currentEntry().pageGroups[1].id))");
   assert.equal(input("task").value, "原页");
-  run("undoDelete(state.trash[0].id, 1)");
+  run("restoreTrashItem(state.trash[0].id, true)");
   assert.equal(input("task").value, "续页");
   const id = webcrypto.randomUUID();
   store.set("openpages.books.v1", JSON.stringify([{ id, name: "第二本" }]));

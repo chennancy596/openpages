@@ -21,7 +21,7 @@ async function journalBrowser(browser, options) {
 
   const openBook = async () => {
     await page.locator(".app-shell:not([inert]) #openCoverButton").press("Enter");
-    await page.locator('body[data-book="open"] #journalSpread').waitFor();
+    await page.locator('body[data-book="open"]:not(.is-book-settling):not(.is-cover-leaving) #journalSpread').waitFor();
   };
   await page.goto(origin);
   await openBook();

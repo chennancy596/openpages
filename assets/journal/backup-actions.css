@@ -1,0 +1,67 @@
+.backup-target {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--shell-line);
+  font: 500 14px/1.5 var(--font-ui);
+}
+.backup-target select {
+  min-height: 44px;
+  max-width: 100%;
+  color: #304d3d;
+  background: #fffefa;
+  border: 1px solid #748477;
+  border-radius: 8px;
+  font-size: 16px;
+}
+#backupStatus { color: #304d3d; overflow-wrap: anywhere; }
+#backupStatus:empty { display: none; }
+
+#templateExportDialog { width: min(460px, 94vw); overscroll-behavior: contain; }
+#templateExportDialog label, .health-replace {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font: 14px/1.55 var(--font-ui);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+#templateExportDialog input[type="checkbox"], .health-replace input[type="checkbox"] {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: #315846;
+}
+#templateChoices {
+  border-block: 1px solid #d5d5c8;
+  padding: 4px 6px;
+  overflow: auto;
+  max-height: 26dvh;
+}
+#templateExportDialog .template-consent { align-items: flex-start; padding-top: 12px; }
+#templateExportDialog .template-consent input { margin-top: 2px; }
+#templateExportDialog summary { padding-block: 9px; font: 14px/1.6 var(--font-ui); cursor: pointer; }
+#templateExportSummary { margin-bottom: 0; font-weight: 600; }
+#templatePreview {
+  max-height: 25dvh;
+  margin: 0;
+  padding: 10px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: #fffefa;
+  font: 13px/1.5 monospace;
+}
+#templateExportDialog form { justify-content: flex-end; margin-bottom: 0; flex-wrap: wrap; }
+#downloadTemplates { color: #fff; background: #315846; }
+#downloadTemplates:disabled { opacity: .55; cursor: default; }
+:is(#templateExportDialog, #backupSettings, #healthSettings) :focus-visible {
+  outline: 2px solid #315846;
+  outline-offset: 2px;
+}

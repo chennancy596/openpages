@@ -121,7 +121,7 @@ async function run(engine) {
   }
 }
 
-Promise.all([chromium, webkit].map(run)).catch(error => {
+run(chromium).then(() => run(webkit)).catch(error => {
   console.error(error);
   process.exitCode = 1;
 });

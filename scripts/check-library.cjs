@@ -50,7 +50,8 @@ async function library(browser, phone) {
     await closeDrawer();
     await write("导入前的新文字");
     await settings("#backupSettings");
-    const [picker] = await Promise.all([page.waitForEvent("filechooser"), click(".settings-file")]);
+    await page.selectOption("#backupTarget", "current");
+    const [picker] = await Promise.all([page.waitForEvent("filechooser"), click("#backupSettings .settings-file:has(#importInput)")]);
     const confirmation = page.waitForEvent("dialog");
     await picker.setFiles({ name: "test.json", mimeType: "application/json", buffer: data });
     const dialog = await confirmation;
@@ -86,6 +87,7 @@ async function library(browser, phone) {
     if (await page.locator("#saveDetails[open]").count()) await click("#saveDetails > summary");
     await settings("#pageSettings");
     await click("#deleteCurrentPageButton");
+    await click("#confirmPageMove");
     assert.notEqual(await editor.innerText(), note);
     await settings("#deletedSettings");
     await click("[data-trash-action=restore]");

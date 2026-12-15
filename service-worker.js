@@ -1,12 +1,12 @@
 // Bump with the journal entry points in index.html. Each deployment owns its cache,
 // even when several copies of OpenPages share a GitHub Pages origin.
-const RELEASE = "20261214-ready2";
+const RELEASE = "20261215-guard1";
 const SCOPE = self.registration.scope;
 const CACHE_PREFIX = `openpages:${SCOPE}:`;
 const CACHE_NAME = CACHE_PREFIX + RELEASE + (self.JOURNAL_BUNDLE ? "-web" : "");
 const PACK_CODES = "./assets/pack-codes.json";
 const JOURNAL_MODULES = [
-  "scheduler", "catalog", "pages", "media", "storage", "book", "calendar", "editor", "collections",
+  "scheduler", "catalog", "pages", "media", "backup-validation", "recovery", "storage", "book", "calendar", "editor", "collections",
   "review", "history", "health", "stickers", "stationery", "marks", "ink", "sharing",
   "backup", "appearance", "notebooks", "workspace", "session",
 ];
@@ -16,6 +16,10 @@ const ASSETS = [
   `./app.css?v=${RELEASE}`,
   `./assets/journal/settings.css?v=${RELEASE}`,
   `./assets/journal/controls.css?v=${RELEASE}`,
+  `./assets/journal/ink-controls.css?v=${RELEASE}`,
+  `./assets/journal/page-actions.css?v=${RELEASE}`,
+  `./assets/journal/backup-actions.css?v=${RELEASE}`,
+  `./assets/journal/refinements.css?v=${RELEASE}`,
   "./generated/runtime-bridge-v2.js?v=20260715-studio23-final",
   "./packs.js?v=20261212-journal3",
   ...(self.JOURNAL_BUNDLE

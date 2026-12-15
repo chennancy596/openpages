@@ -707,7 +707,7 @@ function commitPageGroup(index) {
   persistState();
 }
 
-function selectPageGroup(index, options = {}) {
+function selectPageGroup(index) {
   settlePageTurn();
   const entry = currentEntry();
   const previousIndex = entry.activePageGroup || 0;
@@ -719,10 +719,7 @@ function selectPageGroup(index, options = {}) {
   const preservedMobilePage = mobilePageForTransition(entry.mode, entry.pageGroups[targetIndex].mode, elements.journalSpread.dataset.mobilePage);
   const direction = targetIndex > previousIndex ? "forward" : "backward";
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const complete = () => {
-    renderPageGroupNavigation();
-    if (options.openPicker) openMobilePanel("templates");
-  };
+  const complete = renderPageGroupNavigation;
   if (elements.body.dataset.book !== "open" || reduceMotion || isRushing()) {
     commitPageGroup(targetIndex);
     setMobilePage(preservedMobilePage);
@@ -746,25 +743,8 @@ function selectPageGroup(index, options = {}) {
 }
 
 function addPageGroup() {
-  settlePageTurn();
-  syncEntryFromForm();
-  const entry = currentEntry();
-  if (pageScopeForMode(entry.mode) !== "day") {
-    journalLayouts.applyModeTemplate("daily");
-    return;
-  }
-  syncPageGroup(entry, state.selectedDate);
-  const date = parseDate(state.selectedDate);
-  const fresh = createEntry(state.selectedDate);
-  fresh.title = `${date.getMonth() + 1}月${date.getDate()}日 · 续页 ${entry.pageGroups.length + 1}`;
-  fresh.tasks = [];
-  fresh.pageStyle = entry.pageStyle || state.pageStyle || "dot";
-  fresh.pagePalette = entry.pagePalette || "shiro";
-  fresh.pageAccent = entry.pageAccent || PAGE_PALETTES.shiro;
-  fresh.pageIllustration = entry.pageIllustration || state.pageIllustration || "botanical";
-  entry.pageGroups.push(capturePageGroup(fresh));
-  selectPageGroup(entry.pageGroups.length - 1, { openPicker: true });
-  notify("已续两页，可以为它们选择内页样式");
+  // The plus button creates one ordinary spread, with the same undo as a layout.
+  journalLayouts.applyModeTemplate("daily", null, { append: true });
 }
 
 // Navigation stays enabled during a turn (a tap settles it and moves on); only aria-busy reflects it.

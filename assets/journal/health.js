@@ -25,11 +25,11 @@ const journalHealth = (() => {
       return;
     }
     const items = [
-      ["步数", summary ? Math.round(summary.steps || 0).toLocaleString("zh-CN") : "--", "steps"],
-      ["活动能量", summary && summary.activeEnergy ? `${Math.round(summary.activeEnergy)} kcal` : "--", "energy"],
-      ["步行距离", summary && summary.distance ? `${(summary.distance / 1000).toFixed(2)} km` : "--", "distance"],
-      ["睡眠", summary && summary.sleepHours ? `${summary.sleepHours.toFixed(1)} h` : "--", "sleep"],
-      ["平均心率", summary && summary.heartRateAvg ? `${Math.round(summary.heartRateAvg)} bpm` : "--", "heart"],
+      ["步数", Number.isFinite(summary.steps) ? Math.round(summary.steps).toLocaleString("zh-CN") : "--", "steps"],
+      ["活动能量", Number.isFinite(summary.activeEnergy) ? `${Math.round(summary.activeEnergy)} kcal` : "--", "energy"],
+      ["步行距离", Number.isFinite(summary.distance) ? `${(summary.distance / 1000).toFixed(2)} km` : "--", "distance"],
+      ["睡眠", Number.isFinite(summary.sleepHours) ? `${summary.sleepHours.toFixed(1)} h` : "--", "sleep"],
+      ["平均心率", Number.isFinite(summary.heartRateAvg) ? `${Math.round(summary.heartRateAvg)} bpm` : "--", "heart"],
     ];
     elements.healthGrid.innerHTML = items
       .map(([label, value, kind]) => `<span data-kind="${kind}"><strong>${value}</strong>${label}</span>`)
@@ -67,9 +67,7 @@ const journalHealth = (() => {
   }
 
   function renderPlusPanel() {
-    if (!elements.versionCount) return;
-    const versions = currentEntry().versions || [];
-    elements.versionCount.textContent = versions.length ? `本页 ${versions.length} 个版本` : "编辑时自动留存";
+    if (!elements.healthWeeklyReportButton) return;
     const hasRecentHealth = recentDateKeys(state.selectedDate, 7).some((key) => Boolean(state.health?.summaries?.[key]));
     elements.healthWeeklyReportButton.disabled = !hasRecentHealth;
   }
@@ -252,105 +250,133 @@ const journalHealth = (() => {
     return attrs;
   }
 
-  function addHealthValue(getBucket, key, attrs) {
-    const value = Number(attrs.value);
-    if (!attrs.value?.trim() || !Number.isFinite(value) || value < 0) return;
-    switch (attrs.type) {
-      case "HKQuantityTypeIdentifierStepCount":
-        getBucket(key).steps += value;
-        break;
-      case "HKQuantityTypeIdentifierActiveEnergyBurned":
-        getBucket(key).activeEnergy += value;
-        break;
-      case "HKQuantityTypeIdentifierDistanceWalkingRunning":
-        getBucket(key).distance += attrs.unit === "mi" ? value * 1609.344 : attrs.unit === "km" ? value * 1000 : value;
-        break;
-      case "HKQuantityTypeIdentifierHeartRate":
-      case "HKQuantityTypeIdentifierRestingHeartRate":
-        getBucket(key).heartRateSum += value;
-        getBucket(key).heartRateCount += 1;
-        break;
-      default:
-        break;
+  // Only metrics actually present in the file may replace an earlier value.
+  // Treat a recorded zero differently from a missing field.
+  function readHealthXml(text) {
+    if (!/<HealthData\b/.test(text) || !/<\/HealthData>\s*$/.test(text)) {
+      throw new Error("Incomplete health export");
     }
-  }
-
-  function importAppleHealthXml(text) {
-    const summaries = {};
-    const getBucket = (key) => {
-      if (!summaries[key]) {
-        summaries[key] = {
-          steps: 0,
-          activeEnergy: 0,
-          distance: 0,
-          sleepHours: 0,
-          heartRateSum: 0,
-          heartRateCount: 0,
-        };
-      }
-      return summaries[key];
+    const days = {};
+    const add = (key, field, value) => {
+      const day = days[key] ??= {};
+      day[field] = (day[field] ?? 0) + value;
     };
-
-    const records = text.match(/<Record\b[^>]*>/g) || [];
-    records.forEach((record) => {
+    for (const [record] of text.matchAll(/<Record\b[^>]*>/g)) {
       const attrs = readAttributes(record);
       const start = parseAppleDate(attrs.startDate);
-      if (!start || !attrs.type) return;
+      if (!start || !attrs.type) continue;
       const key = toDateKey(start);
       if (attrs.type === "HKCategoryTypeIdentifierSleepAnalysis") {
         const end = parseAppleDate(attrs.endDate);
-        if (end > start && attrs.value?.includes("Asleep")) {
-          getBucket(key).sleepHours += (end - start) / 3600000;
-        }
-        return;
+        if (end > start && attrs.value?.includes("Asleep")) add(key, "sleepHours", (end - start) / 3600000);
+        continue;
       }
+      const value = Number(attrs.value);
+      if (!attrs.value?.trim() || !Number.isFinite(value) || value < 0) continue;
+      switch (attrs.type) {
+        case "HKQuantityTypeIdentifierStepCount": add(key, "steps", value); break;
+        case "HKQuantityTypeIdentifierActiveEnergyBurned": add(key, "activeEnergy", value); break;
+        case "HKQuantityTypeIdentifierDistanceWalkingRunning":
+          add(key, "distance", value * (attrs.unit === "mi" ? 1609.344 : attrs.unit === "km" ? 1000 : 1));
+          break;
+        case "HKQuantityTypeIdentifierHeartRate":
+        case "HKQuantityTypeIdentifierRestingHeartRate":
+          add(key, "heartRateSum", value);
+          add(key, "heartRateCount", 1);
+          break;
+      }
+    }
+    for (const day of Object.values(days)) {
+      if (!day.heartRateCount) continue;
+      day.heartRateAvg = day.heartRateSum / day.heartRateCount;
+      delete day.heartRateSum;
+      delete day.heartRateCount;
+    }
+    return normalizeStoredHealth({ summaries: days }).summaries;
+  }
 
-      addHealthValue(getBucket, key, attrs);
-    });
+  let previousImport = null;
 
-    if (!Object.keys(summaries).length) return 0;
-    const cleaned = {};
-    Object.entries(summaries).forEach(([key, bucket]) => {
-      const heartRateAvg = bucket.heartRateCount ? bucket.heartRateSum / bucket.heartRateCount : 0;
-      cleaned[key] = {
-        steps: bucket.steps,
-        activeEnergy: bucket.activeEnergy,
-        distance: bucket.distance,
-        sleepHours: bucket.sleepHours,
-        heartRateAvg,
-        importedAt: new Date().toISOString(),
-      };
-    });
-
-    state.health = {
-      source: "健康数据 XML",
-      summaries: cleaned,
-      connection: state.health?.connection || null,
-    };
+  function commitHealth(previous, next) {
+    if (!commitImportedField("health", previous, next)) return false;
     renderHealth();
     renderHealthConnection();
     scheduleStats();
     reviewPanel.renderSearch();
     renderPlusPanel();
-    persistState();
-    return Object.keys(cleaned).length;
+    return true;
   }
 
-  function handleHealthImport(file) {
-    if (!file) return;
-    elements.healthImportStatus.textContent = "正在解析健康数据 XML...";
-    const reader = new FileReader();
-    reader.addEventListener("load", () => {
-      try {
-        const days = importAppleHealthXml(String(reader.result));
-        elements.healthImportStatus.textContent = days
-          ? `已导入 ${days} 天健康摘要。所有数据仍保存在本地浏览器。`
-          : "没有找到支持的健康记录，已保留原有摘要。";
-      } catch {
-        elements.healthImportStatus.textContent = "导入失败，请选择健康数据导出的 export.xml。";
+  function undoHealthImport() {
+    const undo = previousImport;
+    const status = elements.healthImportStatus;
+    if (!undo || state.health !== undo.after || JSON.stringify(state.health) !== undo.snapshot) {
+      status.textContent = "健康摘要已再次更改，未覆盖新记录。";
+    } else if (!commitHealth(undo.after, undo.before)) {
+      status.textContent = "暂时无法撤销，请确认本册已保存并检查本机空间。";
+      return;
+    } else {
+      status.textContent = "已撤销本次导入，恢复到导入前的摘要。";
+    }
+    previousImport = null;
+    $("#undoHealthImport").hidden = true;
+    elements.healthInput.focus();
+  }
+
+  function importAppleHealthXml(text, replace) {
+    const incoming = readHealthXml(text);
+    if (!Object.keys(incoming).length) return "没有找到支持的健康记录，已保留原有摘要。";
+    const before = state.health;
+    const existing = before.summaries;
+    const summaries = replace ? {} : { ...existing };
+    const importedAt = new Date().toISOString();
+    const conflicts = [];
+    let added = 0;
+    let updated = 0;
+    for (const [date, fields] of Object.entries(incoming)) {
+      const old = existing[date];
+      const changes = Object.keys(fields).filter(key => fields[key] !== old?.[key]);
+      if (!replace && !changes.length) continue;
+      if (!old) added++;
+      else {
+        updated++;
+        if (changes.some(key => old[key] != null)) conflicts.push(date);
       }
-    });
-    reader.readAsText(file);
+      summaries[date] = { ...(replace ? {} : old), ...fields, importedAt };
+    }
+    if (!added && !updated) return "这些摘要与本册一致，已保留原有记录。";
+    const other = Object.keys(existing).length - updated;
+    const counts = `新增 ${added} 天，更新 ${updated} 天，${replace ? "移除" : "保留"} ${other} 天`;
+    const warning = replace
+      ? "将替换全部健康摘要，文件未包含的日期和指标也会移除。"
+      : `${conflicts.slice(0, 3).join("、")} 等 ${conflicts.length} 天有同项数值冲突。仅替换文件里出现的指标。`;
+    if ((replace || conflicts.length) && !confirm(`${warning}\n${counts}。确认导入？`)) {
+      return "已取消导入，已保留原有摘要。";
+    }
+    const after = { ...before, source: "健康数据 XML", summaries };
+    if (!commitHealth(before, after)) return "未能保存，已保留原有摘要。请检查本机空间及其他窗口。";
+    previousImport = { before, after, snapshot: JSON.stringify(after) };
+    $("#undoHealthImport").hidden = false;
+    return `已导入健康摘要。${counts}。离开本册前可撤销本次导入。`;
+  }
+
+  async function handleHealthImport(file) {
+    if (!file) return;
+    const status = elements.healthImportStatus;
+    const mode = $("#replaceHealth");
+    const replace = mode.checked;
+    const book = state;
+    mode.checked = false;
+    elements.healthInput.disabled = true;
+    status.textContent = "正在解析健康数据 XML…";
+    try {
+      const text = await file.text();
+      status.textContent = book === state ? importAppleHealthXml(text, replace) : "手帐已切换，请重新选择文件。";
+    } catch {
+      status.textContent = "无法读取完整的健康摘要，请选择 Apple 健康导出的 export.xml。";
+    } finally {
+      elements.healthInput.disabled = false;
+    }
   }
 
   function bindHealthControls() {
@@ -365,6 +391,7 @@ const journalHealth = (() => {
       });
     });
     bindFileInput(elements.healthInput, handleHealthImport);
+    $("#undoHealthImport").addEventListener("click", undoHealthImport);
     elements.connectHealthButton?.addEventListener("click", requestNativeHealthAccess);
     elements.syncHealthButton?.addEventListener("click", () => syncNativeHealth());
     elements.manageHealthButton?.addEventListener("click", manageNativeHealthAccess);

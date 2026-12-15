@@ -31,7 +31,7 @@ function shelf(book = "") {
       createElement: element,
     },
     window: { addEventListener: (event, fn) => listeners.set(event, fn) },
-    localStorage: { getItem: k => store.get(k) ?? null, setItem: (k,v) => store.set(k,v) },
+    localStorage: { getItem: k => store.get(k) ?? null, removeItem: k => store.delete(k), setItem: (k,v) => store.set(k,v) },
     location: { pathname:"/openpages/", search: "?book=" + book, assign: url => visits.push(url) },
     crypto: webcrypto, URLSearchParams,
   });
@@ -115,4 +115,27 @@ test("settings keep page history outside the Plus message and make backup scope 
   assert.match(settings, /id="pageSettings"[\s\S]*id="saveVersionButton"[\s\S]*id="restoreLastVersionButton"/);
   assert.doesNotMatch(settings, /id="migrateTasksButton"/);
   assert.equal(html.match(/id="migrateTasksButton"/g).length, 1);
+});
+
+test("recovering a copy reserves a new ID, preserves names and rolls back a failed shelf write", () => {
+  const { run, store, books, visits } = shelf();
+  const before = store.size;
+  const raw = JSON.stringify({ version: 1, entries: {} });
+  const copy = run('journalNotebooks.restoreCopy("旅行", ' + JSON.stringify(raw) + ')');
+  assert.equal(copy.name, "旅行 2");
+  assert.notEqual(copy.id, trip.id);
+  assert.equal(store.get("openpages.state.v1." + copy.id), raw);
+  assert.deepEqual(visits, []);
+  assert.equal(books()[0].name, "旅行");
+  assert.throws(() => run('journalNotebooks.restoreCopy("旅行", JSON.stringify({ ink: "opmedia:v1:foreign" }))'));
+  run(`
+    const write = localStorage.setItem;
+    localStorage.setItem = (key,value) => {
+      if (key === BOOK_LIST_KEY) throw new Error("quota");
+      write(key,value);
+    };
+  `);
+  assert.throws(() => run('journalNotebooks.restoreCopy("旧册", "{}")'), /quota/);
+  assert.equal(store.size, before + 1);
+  assert.equal(books().length, 2);
 });

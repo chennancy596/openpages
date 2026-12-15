@@ -102,6 +102,10 @@ const journalStickers = (() => {
     tools.hidden = !selected?.getClientRects().length;
     elements.deleteStickerButton.hidden = tools.hidden;
     elements.stickerLayer.classList.toggle("has-selection", !tools.hidden);
+    if (tools.hidden || tools.dataset.item !== selectedStickerId) {
+      tools.querySelector('[data-op="move"]').setAttribute("aria-pressed", "false");
+      tools.dataset.item = selectedStickerId || "";
+    }
     if (tools.hidden) return;
     frameSelectedSticker(selected);
     const scale = Number(selected.style.scale);
@@ -170,7 +174,8 @@ const journalStickers = (() => {
   }
 
   function renderStickers(autoPlaceId = null) {
-    elements.stickerLayer.innerHTML = "";
+    const focused = document.activeElement?.dataset?.stickerId;
+    elements.stickerLayer.replaceChildren();
     currentEntry().stickers.forEach((sticker) => {
       const item = packItem(sticker.type);
       const preset = STICKERS[sticker.type] || {};
@@ -198,13 +203,16 @@ const journalStickers = (() => {
         button.textContent = sticker.text;
         button.setAttribute("aria-label", preset.label || preset.text || "贴纸");
       }
+      button.setAttribute("aria-pressed", String(sticker.id === selectedStickerId));
+      button.setAttribute("aria-controls", "cutoutTools");
       button.addEventListener("pointerdown", startStickerMove);
-      button.addEventListener("click", () => {
-        selectedStickerId = sticker.id;
-        renderStickers();
+      button.addEventListener("click", event => {
+        if (!event.detail && selectedStickerId === sticker.id && item?.fields.length) return openStickerEditor(sticker.id);
+        selectButton(button);
       });
       elements.stickerLayer.append(button);
       positionSticker(button, sticker, false, sticker.id === autoPlaceId);
+      if (focused === sticker.id) button.focus({ preventScroll: true });
     });
     updateStickerTools();
   }
@@ -214,7 +222,7 @@ const journalStickers = (() => {
     const sticker = currentEntry().stickers.find((candidate) => candidate.id === id);
     if (!sticker) return;
     const wasSelected = selectedStickerId === id;
-    selectedStickerId = id;
+    selectButton(event.currentTarget);
     try {
       event.currentTarget.setPointerCapture(event.pointerId);
     } catch {
@@ -231,7 +239,14 @@ const journalStickers = (() => {
       wasSelected,
     };
     event.preventDefault();
-    elements.stickerLayer.querySelectorAll("button").forEach((button) => button.classList.toggle("is-selected", button === event.currentTarget));
+  }
+
+  function selectButton(target) {
+    selectedStickerId = target?.dataset.stickerId || null;
+    elements.stickerLayer.querySelectorAll("button").forEach(button => {
+      button.classList.toggle("is-selected", button === target);
+      button.setAttribute("aria-pressed", String(button === target));
+    });
     updateStickerTools();
   }
 
@@ -262,25 +277,85 @@ const journalStickers = (() => {
     if (moved) persistState();
   }
 
-  function deleteSelectedSticker() {
-    if (!selectedStickerId) {
-      notify("先点选一枚贴纸");
+  const moves = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+
+  function adjust(op, step = 6) {
+    const item = currentEntry().stickers.find(sticker => sticker.id === selectedStickerId);
+    const selected = elements.stickerLayer.querySelector(".is-selected");
+    if (!op || !selected || !item) return;
+    if (op === "delete") return deleteSelectedSticker();
+    if (op === "done") {
+      selectButton(null);
+      selected.focus({ preventScroll: true });
       return;
     }
-    const entry = currentEntry();
+    if (op === "move") {
+      const toggle = $('#cutoutTools [data-op="move"]');
+      toggle.setAttribute("aria-pressed", String(toggle.getAttribute("aria-pressed") !== "true"));
+      return;
+    }
+    if (Object.hasOwn(moves, op)) {
+      const [dx, dy] = moves[op];
+      item.x = selected.offsetLeft + step * dx;
+      item.y = selected.offsetTop + step * dy;
+      positionSticker(selected, item, true);
+    } else {
+      if (op === "rotate") item.rotate = (Number(item.rotate || 0) + 15) % 360;
+      else item.scale = clamp(Number(selected.style.scale) + Number(op), 0.6, Number(selected.dataset.maxScale));
+      selected.style.setProperty("--rotate", item.rotate + "deg");
+      positionSticker(selected, item);
+    }
+    updateStickerTools();
+    persistState();
+  }
+
+  function handleKey(event) {
+    const tools = $("#cutoutTools");
+    const onSticker = event.target.closest?.(".placed-sticker");
+    if (!selectedStickerId || tools.hidden) return Boolean(onSticker);
+    if (event.ctrlKey || event.metaKey || event.altKey) return true;
+    if (event.key === "Tab" && !event.shiftKey && onSticker?.dataset.stickerId === selectedStickerId) {
+      event.preventDefault();
+      tools.querySelector("button").focus();
+    } else if (event.key === "Tab" && event.shiftKey && event.target === tools.querySelector("button")) {
+      event.preventDefault();
+      elements.stickerLayer.querySelector(".is-selected")?.focus();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      adjust("done");
+    } else if (Object.hasOwn(moves, event.key) && (onSticker || tools.contains(event.target) || event.target === document.body)) {
+      event.preventDefault();
+      adjust(event.key, event.shiftKey ? 10 : 1);
+    } else if (["Delete", "Backspace"].includes(event.key) &&
+        (onSticker || tools.contains(event.target) || event.target === document.body)) {
+      event.preventDefault();
+      if (!event.repeat) deleteSelectedSticker();
+    }
+    // An active selection owns arrows even when focus briefly leaves the layer.
+    return true;
+  }
+
+  function deleteSelectedSticker() {
     const key = pageHistoryKey();
-    const index = entry.stickers.findIndex((item) => item.id === selectedStickerId);
-    const deleted = entry.stickers[index];
-    entry.stickers = entry.stickers.filter((sticker) => sticker.id !== selectedStickerId);
+    const index = currentEntry().stickers.findIndex(item => item.id === selectedStickerId);
+    if (index < 0) return notify("先点选一枚贴纸");
+    const next = copyEntryForChange(currentEntry(), state.selectedDate);
+    next.stickers = next.stickers.slice();
+    const [deleted] = next.stickers.splice(index, 1);
+    if (!commitPageChange({ key: state.selectedDate, next })) return;
     selectedStickerId = null;
     renderStickers();
     notify("已删除贴纸", { label: "撤销", run() {
-      if (pageHistoryKey() !== key || !deleted || currentEntry().stickers.some((item) => item.id === deleted.id)) return;
+      if (pageHistoryKey() !== key || currentEntry().stickers.some(item => item.id === deleted.id)) {
+        return notify("页面已变化，未重复放入贴纸");
+      }
       currentEntry().stickers.splice(index, 0, deleted);
+      selectedStickerId = deleted.id;
       renderStickers();
+      elements.stickerLayer.querySelector(".is-selected")?.focus({ preventScroll: true });
       persistState();
     } });
-    persistState();
+    elements.actionToast.querySelector("button")?.focus({ preventScroll: true });
   }
 
   let editingSticker = null;
@@ -367,6 +442,12 @@ const journalStickers = (() => {
   }
 
   function bindStickerControls() {
+    $("#cutoutTools").onclick = event => adjust(event.target.closest("button")?.dataset.op);
+    document.addEventListener("pointerdown", event => {
+      if (selectedStickerId && !event.target.closest(".placed-sticker,#cutoutTools,#rightDock,dialog,[data-open-mobile-panel]")) {
+        selectButton(null);
+      }
+    }, true);
     const picker = $("#cutoutFile");
     for (const button of $$("[data-place-photo]")) {
       button.addEventListener("click", () => picker.click());
@@ -438,7 +519,7 @@ const journalStickers = (() => {
   }
 
   return {
-    updateStickerTools, addSticker, renderStickers, deleteSelectedSticker,
+    updateStickerTools, addSticker, renderStickers, deleteSelectedSticker, handleKey,
     resetStickerEditor, closeStickerEditor, bindStickerControls,
   };
 })();

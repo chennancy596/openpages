@@ -255,7 +255,10 @@ svg {
   border-radius: 50%;
 }
 .mini-days button.is-muted {
-  color: color-mix(in srgb, var(--muted) 54%, transparent);
+  color: #52665e;
+  font-weight: 400;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
 }
 .stats-card {
   grid-template-columns: auto 1fr;
@@ -9156,7 +9159,14 @@ body.editor-shell[data-book] .workspace {
 body.editor-shell .save-details__panel { bottom: calc(100% + 12px) !important; }
 body.editor-shell .action-toast { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 58px) !important; }
 /* Keep the backup action reachable even while a notification is on screen. */
-body.editor-shell:has(#saveDetails[open], #saveState[data-state=error]) .action-toast {
+/* Keep the week navigator and the button to retry a failed save visible. */
+body.editor-shell:has(#saveState[data-state=error]) .action-toast {
+  bottom: calc(92px + env(safe-area-inset-bottom)) !important;
+}
+body.editor-shell:has(#weekMore:not([hidden])) .action-toast {
+  bottom: calc(126px + env(safe-area-inset-bottom)) !important;
+}
+body.editor-shell:has(#saveDetails[open]) .action-toast {
   top: max(8px, env(safe-area-inset-top)); bottom: auto !important;
 }
 body.editor-shell:has(#saveDetails[open]) .action-toast.is-hint { display: none !important; }

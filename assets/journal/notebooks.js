@@ -50,6 +50,32 @@ const journalNotebooks = (() => {
     }
   }
 
+  // Save only a self-contained snapshot. Each notebook has its own media
+  // database, so a reference from another book would become a broken photo.
+  function restoreCopy(label, raw) {
+    const before = localStorage.getItem(BOOK_LIST_KEY);
+    const books = shelf();
+    if (books.length !== JSON.parse(before || "[]").length) throw new Error("Unreadable book list");
+    if (collectMediaRefs(JSON.parse(raw)).size) throw new Error("Incomplete media");
+    const names = new Set([firstBook, ...books].map(book => nameKey(book.name)));
+    const base = Array.from(label.trim() || "恢复副本").slice(0, 18).join("");
+    let name = base;
+    for (let i = 2; names.has(nameKey(name)); i++) name = base + " " + i;
+    const id = crypto.randomUUID();
+    const key = "openpages.state.v1." + id;
+    if (localStorage.getItem(key) !== null || books.some(book => book.id === id)) throw new Error("Book exists");
+    localStorage.setItem(key, raw);
+    try {
+      if (before !== localStorage.getItem(BOOK_LIST_KEY)) throw new Error("Bookshelf changed");
+      localStorage.setItem(BOOK_LIST_KEY, JSON.stringify([...books, { id, name }]));
+    } catch (error) {
+      // Roll back only our freshly allocated, still unlisted copy.
+      if (localStorage.getItem(key) === raw && !localBooks().some(book => book.id === id)) localStorage.removeItem(key);
+      throw error;
+    }
+    return { id, name };
+  }
+
   function showChoices(books) {
     showCurrent(books);
     const choices = [firstBook, ...books].map(({ id, name }, index) => {
@@ -146,5 +172,5 @@ const journalNotebooks = (() => {
     });
   }
 
-  return Object.freeze({ bind });
+  return Object.freeze({ bind, restoreCopy, visit: choose });
 })();

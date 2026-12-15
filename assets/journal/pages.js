@@ -31,7 +31,7 @@ function defaultMetrics() {
   return { energy: 3, stress: 2, sleep: 7 };
 }
 
-function createEntry(key) {
+function createEntry(key, appearance = state) {
   return {
     title: defaultDayTitle(key),
     bookmarked: false,
@@ -53,10 +53,10 @@ function createEntry(key) {
     photos: [],
     metrics: defaultMetrics(),
     stamp: "",
-    pageStyle: state?.pageStyle || "dot",
+    pageStyle: appearance?.pageStyle || "dot",
     pagePalette: "shiro",
     pageAccent: "#667b72",
-    pageIllustration: state?.pageIllustration || "botanical",
+    pageIllustration: appearance?.pageIllustration || "botanical",
     habits: { water: false, sleep: false, move: false, read: false },
     week: {},
     modules: {},
@@ -83,6 +83,16 @@ function fillPageDefaults(page, key) {
   if (!isRecord(page.metrics)) page.metrics = defaultMetrics();
   // A media reference stands in for strokes until it is loaded from IndexedDB.
   if (!Array.isArray(page.strokes) && !isMediaRef(page.strokes)) page.strokes = [];
+}
+
+// Early local books and exported files sometimes store only the spreads.
+// Fill the missing live fields before defaults or a save can hide the active
+// group's data. An explicitly empty live field is still an edit.
+function restoreMissingPageFields(entry, group) {
+  if (!group) return;
+  for (const field of PAGE_GROUP_FIELDS) {
+    if (!Object.hasOwn(entry, field) && Object.hasOwn(group, field)) entry[field] = clonePageValue(group[field]);
+  }
 }
 
 function normalizeEntry(entry, key) {
@@ -132,6 +142,26 @@ function clonePageValue(value) {
   const copy = { ...value };
   for (const key of Object.keys(copy)) copy[key] = clonePageValue(copy[key]);
   return copy;
+}
+
+// Compare snapshots without copying photos into a huge JSON string. An object
+// can acquire a different key order when another window rehydrates its media.
+function samePageValue(left, right) {
+  if (left === right) return true;
+  if (!left || !right || typeof left !== "object" || typeof right !== "object") return false;
+  if (Array.isArray(left) !== Array.isArray(right)) return false;
+  const keys = Object.keys(left);
+  return keys.length === Object.keys(right).length
+    && keys.every(key => Object.hasOwn(right, key) && samePageValue(left[key], right[key]));
+}
+
+// A command changes one spread at a time. Keep the other groups as-is, and
+// copy the selected fields before mutation so a failed write can be discarded.
+function copyEntryForChange(entry, key) {
+  normalizeEntry(entry, key);
+  const next = { ...entry, pageGroups: entry.pageGroups.slice(), lastPageGroupByScope: { ...entry.lastPageGroupByScope } };
+  syncPageGroup(next, key);
+  return next;
 }
 
 // Legacy sample tasks are not actionable unless someone checked them.
@@ -298,6 +328,15 @@ function weekRangeText(weekStartKey) {
 
 function defaultWeekTitle(weekStartKey) {
   return `${weekRangeText(weekStartKey)} · 周计划`;
+}
+
+function defaultPageTitle(key, mode) {
+  if (mode === "weekly") return defaultWeekTitle(key);
+  if (mode === "monthly") {
+    const date = parseDate(key);
+    return `${date.getFullYear()}年${date.getMonth() + 1}月 · 月计划`;
+  }
+  return defaultDayTitle(key);
 }
 
 function startOfWeek(date) {

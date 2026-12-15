@@ -12,13 +12,14 @@ function book() {
   const store = new Map(), prompts = [], messages = [];
   const ctx = vm.createContext({
     document: {
-      querySelector: () => null, querySelectorAll: () => [],
+      querySelector: selector => selector === "#backupTarget" ? { value: ctx.target } : null, querySelectorAll: () => [],
       createElement: () => ({ content: { textContent: "" } }),
     },
     localStorage: {
       getItem: key => store.get(key) ?? null,
       setItem: (key, value) => store.set(key, value),
     },
+    location: { pathname: "/", assign() {} },
     crypto: webcrypto, setTimeout: () => 0, clearTimeout: () => {},
     confirm: text => { prompts.push(text); return true; },
     report: text => messages.push(text),
@@ -33,7 +34,8 @@ function book() {
     state.unlockedPacks = ["ticket"];
     flushState();
   `);
-  const restore = async data => {
+  const restore = async (data, target = "current") => {
+    ctx.target = target;
     ctx.file = { text: async () => typeof data === "string" ? data : JSON.stringify(data) };
     await run("importData(file)");
   };
@@ -166,7 +168,7 @@ test("a renamed partial backup explains the missing media before replacing a jou
   `);
   assert.ok(file.backupSource.partialAt);
   assert.equal(file.lastExportedAt, "2025-07-12T09:00:00.000Z");
-  await restore(file);
+  await restore(file, "copy");
   assert.match(prompts.at(-1), /部分备份.*缺少/);
   assert.match(messages.at(-1), /部分备份/);
   assert.equal(run("state.lastExportedAt"), file.lastExportedAt);
@@ -232,7 +234,7 @@ test("duplicate spread IDs are rejected before a backup can conflate unrelated d
   assert.equal(raw(), before);
 });
 
-test("missing media only permits a full-book recovery and successful recovery enables saving again", async () => {
+test("missing media blocks destructive replacements and still allows a new independent notebook", async () => {
   const { run, restore, prompts, raw } = book();
   run("missingBookMedia = true; mediaHydrated = false; mediaStoreAvailable = true;");
   const before = raw();
@@ -240,7 +242,188 @@ test("missing media only permits a full-book recovery and successful recovery en
   assert.equal(raw(), before);
   assert.equal(prompts.length, 0);
   await restore(backup);
-  assert.equal(run("missingBookMedia"), false);
-  assert.equal(run('currentEntry().text="恢复后补记"; flushState()'), true);
-  assert.match(raw(), /恢复后补记/);
+  assert.equal(raw(), before);
+  const books = run("localBooks().length");
+  await restore(backup, "copy");
+  assert.equal(run("localBooks().length"), books + 1);
+  assert.equal(raw(), before);
+});
+
+test("invalid fields on other dates, in history, templates and trash are diagnosed before any write", async () => {
+  const { restore, raw, messages, prompts, run } = book();
+  const before = raw();
+  const other = "2026-12-11";
+  const onOtherDate = entry => ({ entries: { ...backup.entries, [other]: entry } });
+  for (const [fields, path] of [
+    [{ health: { summaries: { [other]: { sleepHours: "7" } } } }, /2026-12-11.sleepHours/],
+    [{ health: { summaries: { [other]: { steps: -5 } } } }, /2026-12-11.steps/],
+    [onOtherDate({ versions: [{ data: { metrics: { energy: "bad" } } }] }), /versions.*energy/],
+    [onOtherDate({ pageGroups: [{ tasks: [{ text: 1 }] }] }), /pageGroups.*tasks.*text/],
+    [onOtherDate({ strokes: [{ points: [{ x: 1e200, y: 10 }] }] }), /strokes.points/],
+    [onOtherDate({ marks: [{ p: [null] }] }), /marks.right.p/],
+    [{ customTemplates: [{ name: "损坏", metrics: { stress: "bad" } }] }, /模板.*stress/],
+    [{ trash: [{ date: other, deletedAt: "2026-12-13", kind: "group", group: { week: [] } }] }, /最近删除.*week/],
+  ]) {
+    await restore({ ...backup, ...fields });
+    assert.equal(raw(), before);
+    assert.match(messages.at(-1), path);
+  }
+  assert.equal(prompts.length, 0);
+  assert.equal(run("localBooks().length"), 0);
+});
+
+test("a legacy group-only backup retains its text, history and drawing; partial templates get empty lists", async () => {
+  const { restore, run, raw } = book();
+  const group = { text: "可读的旧内容", marks: [{ p: [[0.1, 0.4]] }], versions: [{ data: { text: "上一版" } }] };
+  await restore({ ...backup, entries: { [day]: { pageGroups: [group] } }, customTemplates: [{ title: "旧模板" }] });
+  const saved = JSON.parse(raw());
+  assert.equal(saved.entries[day].text, group.text);
+  assert.deepEqual(saved.entries[day].marks.right, group.marks);
+  assert.equal(saved.entries[day].versions[0].data.text, "上一版");
+  assert.deepEqual(saved.customTemplates[0].tasks, []);
+  assert.deepEqual(saved.customTemplates[0].tags, []);
+  assert.match(run('localStorage.getItem("openpages.state.v1." + localBooks()[0].id)'), /原稿/);
+});
+
+test("new-book restore is the default even if the target selector is unavailable", async () => {
+  const { run, raw, prompts } = book();
+  const before = raw();
+  await run(`restoreBackup(${JSON.stringify(backup)})`);
+  assert.equal(raw(), before);
+  assert.match(prompts[0], /恢复到新手帐/);
+  assert.match(run('localStorage.getItem("openpages.state.v1." + localBooks()[0].id)'), /归档/);
+});
+
+test("a round trip through a restored partial backup cannot silently promote it to a full backup", async () => {
+  const { run, restore, prompts, messages } = book();
+  const partialAt = "2026-12-10T12:00:00Z";
+  await restore({ ...backup, backupSource: { partialAt } });
+  const file = run(`
+    downloadJson = data => { globalThis.copy = data; };
+    exportData();
+    copy;
+  `);
+  assert.match(prompts.at(-1), /恢复自部分备份/);
+  assert.equal(file.partialBackupAt, partialAt);
+  assert.ok(file.backupSource.partialAt);
+  await run("verifyBackup({text: async () => JSON.stringify(copy)})");
+  assert.match(messages.at(-1), /部分备份可读/);
+  assert.equal(run("readBackupReceipt()"), null);
+  await restore(backup);
+  assert.equal(run("state.partialBackupAt"), undefined);
+});
+
+test("default template JSON has a public mode label only, with no private name or metrics", () => {
+  const { run } = book();
+  const result = run(`
+    const privatePage = {
+      name: "暗号甲", mode: "travel", tasks: ["任务甲"], text: "甲", html: "<b>私有</b>",
+      metrics: { energy: 4, sleep: 9, stress: 2 }, photos: [{ src: "私人照片" }]
+    };
+    JSON.stringify([sharedTemplate(privatePage, false), sharedTemplate(privatePage, true)]);
+  `);
+  const [layout, explicit] = JSON.parse(result);
+  assert.deepEqual(layout, { source: "builtin", name: "旅行手帐", mode: "travel" });
+  assert.equal(explicit.text, "甲");
+  assert.deepEqual(explicit.tasks, ["任务甲"]);
+  assert.ok(!("photos" in explicit) && !("html" in explicit));
+});
+
+test("a day import requires a pristine diary, including when invoked from the template picker", async () => {
+  const key = "2026-06-01"; // Monday and the start of the month
+  for (const [mode, edit = ""] of [
+    ["weekly", 'page.title = "周会"'], ["monthly", 'page.title = "旅行"'],
+    ["weekly"], ["monthly"], ["reading"],
+    ["daily", 'page.title = "6月2日 星期二"'], ["daily", 'page.title = "一日一页"'],
+    ["daily", 'page.html = "<hr>"'], ["daily", 'page.pagePalette = "moss"'],
+    ["daily", 'state.pageStyle = page.pageStyle = "grid"'],
+    ["daily", 'state.pageIllustration = page.pageIllustration = "travel"'],
+    ["daily", 'page.drafts.task = "周末回家"'], ["daily", 'page.bookmarked = true'],
+    ["daily", 'page.modules.calendar = { days: { "2026-06-04": "取票" } }'],
+    ["daily", 'page.marks.left.push({p:[[0.4,0.2]]})'], ["daily", 'page.photos.push({id:"photo",name:"车票"})'],
+    ["daily", 'page.pageGroups.push(capturePageGroup(createEntry(key)))'],
+    ["daily", 'page.pageGroups.push(capturePageGroup({...createCalendarPage(key, "monthly"),title:"仅有标题"}))'],
+  ]) {
+    const { run, raw, restore, prompts, messages } = book();
+    run(`
+      const key = state.selectedDate = "${key}";
+      state.entries[key] = createCalendarPage(key, "${mode}");
+      const page = currentEntry();
+      flushState();
+      ${edit};
+      persistState(); flushState();
+    `);
+    const before = raw();
+    const incoming = { date: key, entry: {mode:"daily",text:"旧日页内容"} };
+    await restore(incoming);
+    await run(`importTemplatePack({text:async () => '${JSON.stringify(incoming)}'})`);
+    assert.equal(prompts.length, 0, mode + edit);
+    assert.match(messages.at(-1), /已.*新建/);
+    assert.equal(raw(), before, mode + edit);
+    assert.equal(run("JSON.stringify(loadState().entries[key])"), JSON.stringify(JSON.parse(before).entries[key]));
+  }
+});
+
+test("an untouched default day still accepts an old page, preserving other dates and health", async () => {
+  const { run, raw, restore, prompts } = book();
+  run(`
+    state.selectedDate = "${day}";
+    currentEntry();
+    state.health.summaries["2026-11-18"] = {steps:42};
+    flushState();
+  `);
+  const before = JSON.parse(raw());
+  await restore({date:day,entry:{mode:"daily",text:"旧日页内容"}});
+  const after = JSON.parse(raw());
+  assert.equal(prompts.length, 1);
+  assert.equal(after.entries[day].text, "旧日页内容");
+  assert.deepEqual(after.entries["2026-11-18"], before.entries["2026-11-18"]);
+  assert.deepEqual(after.health, before.health);
+});
+
+test("health, a different stored spread and an unknown future field all block same-date replacement", async () => {
+  for (const change of [
+    'state.health.summaries[key] = {steps:43}',
+    'page.pageGroups[0].text = "保留旧副本"',
+    'page.futureField = "新版内容"',
+  ]) {
+    const { run, raw, restore, prompts } = book();
+    run(`
+      const key = "${day}";
+      const page = state.entries[key] = createEntry(key);
+      normalizeEntry(page, key);
+      ${change};
+      flushState();
+    `);
+    const before = raw();
+    await restore({date:day,entry:{mode:"daily",text:"另一册"}});
+    assert.equal(prompts.length, 0, change);
+    assert.equal(raw(), before);
+  }
+});
+
+test("switching books while reading an import cannot transfer a replace choice", async () => {
+  const {run,raw,prompts,messages} = book();
+  const before = raw();
+  await run(`importData({text: async () => {
+    state = loadState();
+    return JSON.stringify(${JSON.stringify(backup)});
+  }})`);
+  assert.equal(prompts.length, 0);
+  assert.equal(raw(), before);
+  assert.match(messages.at(-1), /重新选择/);
+});
+
+test("missing or repeated item IDs cannot target the wrong trash row or sticker after import", async () => {
+  const { run, raw, restore } = book();
+  const trash = ["第一份", "第二份", "第三份", "第四份"].map((text, index) => ({
+    date: day, kind:"group", group:{text}, id:index < 2 ? "dup" : undefined, deletedAt:new Date().toISOString(),
+  }));
+  const stickers = [{id:"dup"},{id:"dup"},{id:"legacy-1"}];
+  await restore({...backup,trash,entries:{[day]:{stickers}}});
+  const saved = JSON.parse(raw());
+  assert.equal(new Set(saved.trash.map(item => item.id)).size, 4);
+  assert.equal(new Set(saved.entries[day].stickers.map(item => item.id)).size, 3);
+  run('state = loadState(); purgeTrashItem(state.trash[1].id)');
+  assert.deepEqual(JSON.parse(raw()).trash.map(item => item.group.text), ["第一份","第三份","第四份"]);
 });

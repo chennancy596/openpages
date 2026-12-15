@@ -12,6 +12,12 @@ function drawing() {
   };
   const context = vm.createContext({
     page, document, currentEntry: () => page, pageHistoryKey: () => "2026-12-14:spread",
+    state: { selectedDate: "2026-12-14" },
+    syncEntryFromForm() {}, renderPageHistory() {},
+    copyEntryForChange: entry => ({ ...entry }),
+    versionData: structuredClone,
+    addEntryVersion(_next, data, kind) { context.snapshot = { data, kind }; },
+    commitPageChange({ next }) { Object.assign(page, next); return true; },
     persistState() {}, scheduleStateWrite() {}, elements: {}, journalJobs: { cancel() {}, frame() {} },
     clamp: (x, min, max) => Math.max(min, Math.min(max, x)),
     notify(message, action) { if (action) context.toast = action; },
@@ -21,12 +27,12 @@ function drawing() {
   return { run, page, context, document };
 }
 
-test("clearing two visible leaves creates one undoable step, and redo covers both", () => {
+test("explicitly clearing both leaves creates one undoable step, and redo covers both", () => {
   const { run, page } = drawing();
   page.marks.left.push({ p: [[1, 2]] });
   page.marks.right.push({ p: [[3, 4]] });
   const saved = JSON.stringify(page.marks);
-  run("clearPageMarks()");
+  run('clearPageMarks(markClearTarget(), "both")');
   assert.equal(run("markHistory.length"), 1);
   assert.equal(page.marks.left.length + page.marks.right.length, 0);
   run("toast.run()");
@@ -40,7 +46,7 @@ test("a later stroke survives stale toast undo and a hidden page is never cleare
   document.querySelector = selector => selector.endsWith("left") ? { getClientRects: () => [1] } : null;
   page.marks.left.push({ p: [[1, 2]] });
   page.marks.right.push({ p: [[3, 4]] });
-  run('clearPageMarks(); setMarksFor(page, "left", [{p:[[5,6]]}]); toast.run();');
+  run('clearPageMarks(markClearTarget(), "left"); setMarksFor(page, "left", [{p:[[5,6]]}]); toast.run();');
   assert.equal(page.marks.right[0].p[0][0], 3);
   assert.equal(page.marks.left[0].p[0][0], 5);
   run("undoMark(); undoMark()");
@@ -212,4 +218,128 @@ test("clearing a visible legacy canvas participates in undo without touching mod
   page.ink = "changed by another window";
   run("redoMark()");
   assert.equal(page.ink, "changed by another window");
+});
+
+test("a pre-clear snapshot and the requested scope are bound to the original page", () => {
+  const { run, page, context } = drawing();
+  page.marks.left.push({ p: [[0.3, 0.4]] });
+  page.marks.right.push({ p: [[0.7, 0.4]] });
+  const saved = JSON.stringify(page.marks);
+  run("const target = markClearTarget()");
+  context.document.querySelector = () => null; // rotating does not change the user's choice
+  run('clearPageMarks(target, "right")');
+  assert.equal(JSON.stringify(context.snapshot.data.marks), saved);
+  assert.equal(context.snapshot.kind, "manual");
+  assert.equal(page.marks.left.length, 1);
+  assert.equal(page.marks.right.length, 0);
+  run('clearPageMarks(target, "right")');
+  assert.equal(run("markHistory.length"), 1);
+  run("undoMark()");
+  assert.equal(JSON.stringify(page.marks), saved);
+});
+
+test("a stale scope, a new layout, or a rejected write leaves ink and history alone", () => {
+  const { run, page, context } = drawing();
+  page.marks.left.push({ p: [[0.3, 0.4]] });
+  const saved = JSON.stringify(page.marks);
+  run("const target = markClearTarget()");
+  context.pageHistoryKey = () => "other:spread";
+  run('clearPageMarks(target, "left")');
+  context.pageHistoryKey = () => "2026-12-14:spread";
+  page.mode = "weekly";
+  run('clearPageMarks(target, "left")');
+  page.mode = "daily";
+  page.marks = structuredClone(page.marks);
+  run('clearPageMarks(target, "left")');
+  assert.equal(context.snapshot, undefined);
+  context.commitPageChange = () => false;
+  run('clearPageMarks(markClearTarget(), "left")');
+  assert.equal(JSON.stringify(context.snapshot.data.marks), saved);
+  assert.equal(JSON.stringify(page.marks), saved);
+  assert.equal(run("markHistory.length"), 0);
+  assert.equal(context.toast, undefined);
+});
+
+test("coalesced samples and the final pointer position form one continuous erase and one undo", () => {
+  const { run, context, page } = drawing();
+  const canvas = {
+    dataset: { side: "left" }, parentElement: { clientWidth: 400, clientHeight: 600 },
+    clientHeight: 600, setPointerCapture() {},
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 400, height: 600 }),
+  };
+  const line = y => ({ t: "pen", p: [[0.2, y], [0.8, y]] });
+  page.marks.left = [line(0.25), line(0.6), line(0.9)];
+  const saved = JSON.stringify(page.marks);
+  const base = { currentTarget: canvas, pointerId: 2, clientX: 200, preventDefault() {} };
+  context.down = { ...base, clientY: 150, type: "pointerdown" };
+  context.move = { ...base, clientY: 150, type: "pointermove",
+    getCoalescedEvents: () => [{ clientX: 200, clientY: 50 }] };
+  context.up = { ...base, clientY: 280, type: "pointerup" };
+  run('activeTool = "eraser"; startMark(down); moveMark(move)');
+  assert.equal(page.marks.left.length, 2);
+  run("endMark(up); endMark(up)");
+  assert.equal(page.marks.left.length, 1);
+  assert.equal(run("markHistory.length"), 1);
+  run("undoMark()");
+  assert.equal(JSON.stringify(page.marks), saved);
+  run("redoMark()");
+  assert.equal(page.marks.left.length, 1);
+});
+
+test("the eraser follows visible pressure, flat highlighter ends and smoothed outlines", () => {
+  const { run, context } = drawing();
+  const hit = (stroke, x, y) => {
+    context.stroke = stroke;
+    context.point = [x, y];
+    return run("markTarget(stroke, 1000).swept(point, point)");
+  };
+  const marker = { t: "marker", p: [[0.2, 0.1], [0.8, 0.1]] };
+  assert.equal(hit(marker, 500, 121), true);  // 13px half-width + 9px eraser
+  assert.equal(hit(marker, 500, 123), false);
+  assert.equal(hit(marker, 810, 100), false); // flat end
+  const brush = { t: "pen", b: "brush", w: 12, p: Array.from({length: 21}, (_, i) => [i / 20, 0.1, 1]) };
+  assert.equal(hit(brush, 500, 123), true);
+  assert.equal(hit(brush, 500, 126), false);
+  assert.equal(hit({ ...brush, b: "monoline" }, 500, 123), false);
+  const v = { t: "pen", p: [[0.42, 0.2], [0.5, 0.1], [0.58, 0.2]] };
+  assert.equal(hit(v, 500, 100), false);
+  assert.equal(hit(v, 500, 180), true);
+});
+
+test("a swipe outside the leaf never tracks its binding or builds distant stroke geometry", () => {
+  const { run, context, page } = drawing();
+  const canvas = {
+    dataset: { side: "left" }, parentElement: { clientWidth: 400, clientHeight: 600 },
+    clientHeight: 600, setPointerCapture() {},
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 400, height: 600 }),
+  };
+  const edge = { t: "pen", p: [[0.99, 0.3], [0.99, 0.6]] };
+  page.marks.left = [edge, ...Array.from({ length: 500 }, () => ({ t: "pen", p: [[0.2, 0.1], [0.4, 0.5]] }))];
+  const base = { currentTarget: canvas, pointerId: 2, preventDefault() {} };
+  context.down = { ...base, clientX: 350, clientY: 40, type: "pointerdown" };
+  context.move = { ...base, clientX: 460, clientY: 40, type: "pointermove" };
+  context.up = { ...base, clientX: 460, clientY: 300, type: "pointerup" };
+  run('activeTool = "eraser"; startMark(down); moveMark(move); endMark(up)');
+  assert.equal(page.marks.left.length, 501);
+  assert.equal(run("markHistory.length"), 0);
+  assert.equal(run("page.marks.left.some(stroke => markTargets.has(stroke))"), false);
+});
+
+test("a tap on a highlighter edge preserves the nearby parallel line and right click is inert", () => {
+  const { run, context, page } = drawing();
+  const canvas = {
+    dataset: { side: "left" }, parentElement: { clientWidth: 600, clientHeight: 820 },
+    clientHeight: 820, setPointerCapture() {},
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 600, height: 820 }),
+  };
+  const line = y => ({ t: "marker", p: [[0.2, y], [0.8, y]] });
+  const neighbor = line(0.56);
+  page.marks.left = [line(0.50), neighbor];
+  context.down = { currentTarget: canvas, pointerId: 2, pointerType: "mouse", clientX: 300, clientY: 316, button: 2, preventDefault() {} };
+  run('activeTool = "eraser"; startMark(down); endMark()');
+  assert.equal(page.marks.left.length, 2);
+  context.down.button = 0;
+  run("startMark(down); endMark()");
+  assert.equal(page.marks.left.length, 1);
+  assert.equal(page.marks.left[0], neighbor);
 });

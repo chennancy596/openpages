@@ -80,7 +80,8 @@ function hasUserContent(entry, key = state.selectedDate, summaries = state.healt
     (entry.html || "").replace(/<[^>]*>/g, "").trim() ||
     (entry.focus || "").trim() ||
     entry.mood ||
-    (pageScopeForMode(entry.mode) === "day" && entry.title?.trim() && !isDefaultDayTitle(entry.title) && entry.title !== MODE_TITLES[entry.mode]) ||
+    (entry.title?.trim() && entry.title !== MODE_TITLES[entry.mode] &&
+      (CALENDAR_PAGE_MODES.has(entry.mode) ? entry.title !== defaultPageTitle(key, entry.mode) : !isDefaultDayTitle(entry.title))) ||
     inkSide(entry) ||
     Object.values(entry.habits || {}).some(Boolean) ||
     (entry.metrics && (entry.metrics.energy !== 3 || entry.metrics.stress !== 2 || entry.metrics.sleep !== 7)) ||
